@@ -1,6 +1,7 @@
 import { Result } from "effect";
 
-import { liveHttpClient, makePagamoz, type PagamozClient, type PagamozConfig } from "@/app/pagamoz.layer";
+import { makePagamoz, type PagamozClient, type PagamozConfig } from "@/app/pagamoz.layer";
+import { liveHttpClient } from "@/shared/http/core/http-client.live";
 import * as PhoneNumber from "@/shared/phone/core/phone.model";
 
 // The package entry. Pagamoz, Phone and PagamozUsageError are the only runtime

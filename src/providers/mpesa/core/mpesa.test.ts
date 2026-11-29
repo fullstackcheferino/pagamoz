@@ -19,6 +19,7 @@ describeMpesaContract({
   limitExceeded: true,
   refunds: true,
   chargeTimeoutMs: 5_000,
+  testTimeoutMs: 5_000,
 });
 
 // A small key keeps the suite fast; M-Pesa's own is 4096 bits.
@@ -49,6 +50,7 @@ describeMpesaContract({
   limitExceeded: false,
   refunds: true,
   chargeTimeoutMs: 5_000,
+  testTimeoutMs: 5_000,
 });
 
 // Answers the scripted M-Pesa doesn't give, each replayed for every request.

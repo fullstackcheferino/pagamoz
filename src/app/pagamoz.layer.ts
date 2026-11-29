@@ -1,5 +1,5 @@
 import { Cause, type Effect, Exit, Layer, ManagedRuntime, Result } from "effect";
-import { FetchHttpClient, type HttpClient } from "effect/http";
+import type { HttpClient } from "effect/http";
 
 import type { ChargeCheckRequest, ChargeRequest, ProviderName } from "@/payments/charges/core/charge.model";
 import { liveCharges } from "@/payments/charges/core/charges.live";
@@ -20,15 +20,6 @@ import { PagamozUsageError } from "@/shared/usage/core/pagamoz-usage-error.model
 
 // The composition root: the one place that chooses and wires implementations.
 // The public Pagamoz class passes the real HTTP client; tests pass a scripted one.
-
-/**
- * The real HTTP client. fetch follows redirects by default, and following a 307
- * or 308 sends a Charge's POST or a Refund's PUT a second time. So redirects are
- * never followed: the redirect itself comes back as the answer, which is Pending.
- */
-export const liveHttpClient: Layer.Layer<HttpClient.HttpClient> = FetchHttpClient.layer.pipe(
-  Layer.provide(Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" })),
-);
 
 /** One object per Provider. */
 export interface PagamozConfig {

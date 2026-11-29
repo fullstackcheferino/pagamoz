@@ -27,6 +27,8 @@ export interface MpesaBackEnd {
   readonly refunds: boolean;
   /** How long a paid Charge may take, such as a human entering a PIN. */
   readonly chargeTimeoutMs: number;
+  /** How long one test may take: a Charge, plus a check with all its retries. */
+  readonly testTimeoutMs: number;
 }
 
 // References must be unique for the Provider, even across test runs against the sandbox.
@@ -37,7 +39,7 @@ const mzn = (value: string) => ({ value, currency: "MZN" }) as const;
 const scenarioPhone = (ending: string) => `84 123 ${ending}`;
 
 export const describeMpesaContract = (backEnd: MpesaBackEnd): void => {
-  describe(`M-Pesa contract: ${backEnd.name}`, () => {
+  describe(`M-Pesa contract: ${backEnd.name}`, { timeout: backEnd.testTimeoutMs }, () => {
     let pagamoz: ReturnType<MpesaBackEnd["make"]>;
     beforeAll(() => {
       pagamoz = backEnd.make();

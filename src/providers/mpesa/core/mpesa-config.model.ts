@@ -1,4 +1,4 @@
-import { constants, createPublicKey, publicEncrypt } from "node:crypto";
+import { constants, createPublicKey, type KeyObject, publicEncrypt } from "node:crypto";
 
 import { Result, Schema } from "effect";
 
@@ -16,19 +16,44 @@ const looksLikeApiKey = Schema.makeFilter<string>((apiKey) =>
     : `apiKey must be the ${apiKeyLength}-character API key from the M-Pesa portal`,
 );
 
-// The bearer token is the API key RSA-encrypted with PKCS#1 v1.5, so the key must
-// be an RSA key that can encrypt one. Trying it here means a key of the wrong
-// type or size fails at startup instead of at the first checkout.
+const base64Pattern = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/** Reads the Base64 public key from the M-Pesa portal. Throws when it isn't one. */
+export const readPublicKey = (publicKey: string): KeyObject =>
+  createPublicKey({ key: Buffer.from(publicKey, "base64"), format: "der", type: "spki" });
+
+/**
+ * M-Pesa has no token endpoint: the bearer token is the API key, RSA-encrypted
+ * with PKCS#1 v1.5 padding. The padding is random, so each call gives a new token.
+ */
+export const encryptApiKey = (publicKey: KeyObject, apiKey: string): string =>
+  publicEncrypt({ key: publicKey, padding: constants.RSA_PKCS1_PADDING }, Buffer.from(apiKey)).toString(
+    "base64",
+  );
+
+// Making a token here means a key of the wrong type or size fails at startup
+// instead of at the first checkout. Base64 decoding skips characters outside its
+// alphabet, so those are rejected first rather than silently dropped.
 const encryptsApiKey = Schema.makeFilter<string>((publicKey) => {
+  if (!base64Pattern.test(publicKey))
+    return "publicKey must be Base64, on one line, as the M-Pesa portal shows it";
   try {
-    const key = createPublicKey({ key: Buffer.from(publicKey, "base64"), format: "der", type: "spki" });
+    const key = readPublicKey(publicKey);
     if (key.asymmetricKeyType !== "rsa") return "publicKey must be an RSA key";
-    publicEncrypt({ key, padding: constants.RSA_PKCS1_PADDING }, Buffer.alloc(apiKeyLength));
+    encryptApiKey(key, "0".repeat(apiKeyLength));
     return true;
   } catch {
     return "publicKey must be the Base64 RSA public key from the M-Pesa portal";
   }
 });
+
+// Its own message, so a credential never appears in the error.
+const isCredential = (name: string) =>
+  Schema.makeFilter<string>((credential) =>
+    credential.trim() !== "" && credential.trim() === credential
+      ? true
+      : `${name} must be the value Vodacom issued, with no surrounding spaces`,
+  );
 
 export interface MpesaRefundCredentials {
   /** The security credential Vodacom issues for reversals. */
@@ -71,7 +96,10 @@ const LiveConfig = Schema.Struct({
   serviceProviderCode: Schema.String.check(Schema.isPattern(/^\d{5,6}$/)),
   confirmationTimeoutMs: Schema.optionalKey(PositiveInt),
   refunds: Schema.optionalKey(
-    Schema.Struct({ securityCredential: Schema.NonEmptyString, initiatorIdentifier: Schema.NonEmptyString }),
+    Schema.Struct({
+      securityCredential: Schema.String.check(isCredential("securityCredential")),
+      initiatorIdentifier: Schema.String.check(isCredential("initiatorIdentifier")),
+    }),
   ),
 });
 

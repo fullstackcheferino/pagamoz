@@ -38,6 +38,9 @@ if (enabled) {
     limitExceeded: false,
     refunds: false,
     chargeTimeoutMs: 200_000,
+    // Covers the 180 s confirmation wait plus a check: four attempts of up to 20 s
+    // each, with backoff between them (mpesa.live.ts).
+    testTimeoutMs: 300_000,
   });
 } else {
   describe.skip("M-Pesa contract: the real M-Pesa sandbox", () => {

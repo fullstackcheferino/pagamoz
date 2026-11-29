@@ -1,17 +1,10 @@
-import { constants, createPublicKey, publicEncrypt, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 
 import { Duration, Effect, Layer, Option, Schedule } from "effect";
 import { HttpClient, type HttpClientError, HttpClientRequest } from "effect/http";
 
-import {
-  describeCharge,
-  describeChargeCheck,
-  describeRefund,
-  describeRefundCheck,
-  type MpesaReply,
-  readBody,
-} from "@/providers/mpesa/core/mpesa-answer.model";
-import type { MpesaLiveSettings } from "@/providers/mpesa/core/mpesa-config.model";
+import * as MpesaAnswer from "@/providers/mpesa/core/mpesa-answer.model";
+import * as MpesaConfig from "@/providers/mpesa/core/mpesa-config.model";
 import * as MpesaRules from "@/providers/mpesa/core/mpesa.model";
 import { Mpesa } from "@/providers/mpesa/core/mpesa.service";
 import { PagamozUsageError } from "@/shared/usage/core/pagamoz-usage-error.model";
@@ -35,9 +28,9 @@ const queryAttemptTimeout = Duration.seconds(20);
 const queryRetry = { schedule: Schedule.exponential("100 millis"), times: 3 } as const;
 
 // Network failures that mean the request never left this machine, so nothing was charged.
-const notSentCodes = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT"]);
+const notSentCodes = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"]);
 
-// fetch hides the real network failure several `cause`s deep.
+// The network failure may sit a few `cause`s deep, depending on the HTTP client.
 const hasNotSentCode = (cause: unknown): boolean => {
   let current: unknown = cause;
   for (let depth = 0; depth < 5 && typeof current === "object" && current !== null; depth++) {
@@ -47,12 +40,12 @@ const hasNotSentCode = (cause: unknown): boolean => {
   return false;
 };
 
-const replyOfError = (error: HttpClientError.HttpClientError): MpesaReply =>
+const replyOfError = (error: HttpClientError.HttpClientError): MpesaAnswer.Reply =>
   error.reason._tag === "TransportError" && hasNotSentCode(error.reason.cause)
     ? { _tag: "NotSent" }
     : { _tag: "Lost" };
 
-const lost: MpesaReply = { _tag: "Lost" };
+const lost: MpesaAnswer.Reply = { _tag: "Lost" };
 
 // M-Pesa's gateway only checks that an Origin header is present: the sandbox gives
 // the same answer for `developer.mpesa.vm.co.mz`, `*` and `https://example.com`, and
@@ -64,25 +57,19 @@ const origin = "*";
 // reused one as a duplicate request.
 const makeQueryReference = (): string => `q${randomBytes(9).toString("hex")}`;
 
-export const liveMpesa = (settings: MpesaLiveSettings): Layer.Layer<Mpesa, never, HttpClient.HttpClient> =>
+export const liveMpesa = (
+  settings: MpesaConfig.MpesaLiveSettings,
+): Layer.Layer<Mpesa, never, HttpClient.HttpClient> =>
   Layer.effect(
     Mpesa,
     Effect.gen(function* () {
       const http = yield* HttpClient.HttpClient;
-      const publicKey = createPublicKey({
-        key: Buffer.from(settings.publicKey, "base64"),
-        format: "der",
-        type: "spki",
-      });
+      const publicKey = MpesaConfig.readPublicKey(settings.publicKey);
       const host = hosts[settings.environment];
 
-      // M-Pesa has no token endpoint: the bearer token is the API key, RSA-encrypted
-      // with PKCS#1 v1.5 padding. The padding is random, so each request gets a new one.
+      // A new token for every request.
       const makeHeaders = () => ({
-        Authorization: `Bearer ${publicEncrypt(
-          { key: publicKey, padding: constants.RSA_PKCS1_PADDING },
-          Buffer.from(settings.apiKey),
-        ).toString("base64")}`,
+        Authorization: `Bearer ${MpesaConfig.encryptApiKey(publicKey, settings.apiKey)}`,
         Origin: origin,
         "Content-Type": "application/json",
       });
@@ -96,7 +83,11 @@ export const liveMpesa = (settings: MpesaLiveSettings): Layer.Layer<Mpesa, never
           Effect.flatMap((response) =>
             Effect.map(
               response.text,
-              (text): MpesaReply => ({ _tag: "Answered", httpStatus: response.status, body: readBody(text) }),
+              (text): MpesaAnswer.Reply => ({
+                _tag: "Answered",
+                httpStatus: response.status,
+                body: MpesaAnswer.readBody(text),
+              }),
             ),
           ),
           // A request pagamoz can't even build is a bug in pagamoz, not a network problem.
@@ -147,10 +138,10 @@ export const liveMpesa = (settings: MpesaLiveSettings): Layer.Layer<Mpesa, never
                 }),
               ),
             Duration.millis(settings.confirmationTimeoutMs),
-          ).pipe(Effect.map((reply) => describeCharge(reply, charge.reference))),
+          ).pipe(Effect.map((reply) => MpesaAnswer.describeCharge(reply, charge.reference))),
 
         checkCharge: (reference) =>
-          query(reference).pipe(Effect.map((reply) => describeChargeCheck(reply, reference))),
+          query(reference).pipe(Effect.map((reply) => MpesaAnswer.describeChargeCheck(reply, reference))),
 
         refund: (refund) => {
           const credentials = settings.refunds;
@@ -178,11 +169,11 @@ export const liveMpesa = (settings: MpesaLiveSettings): Layer.Layer<Mpesa, never
                 }),
               ),
             Duration.millis(settings.confirmationTimeoutMs),
-          ).pipe(Effect.map((reply) => describeRefund(reply, refund.reference)));
+          ).pipe(Effect.map((reply) => MpesaAnswer.describeRefund(reply, refund.reference)));
         },
 
         checkRefund: (reference) =>
-          query(reference).pipe(Effect.map((reply) => describeRefundCheck(reply, reference))),
+          query(reference).pipe(Effect.map((reply) => MpesaAnswer.describeRefundCheck(reply, reference))),
       };
     }),
   );

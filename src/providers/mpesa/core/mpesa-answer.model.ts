@@ -14,7 +14,7 @@ import type {
 // of is Pending, never failed, so a Payer who has paid is never told to pay again.
 
 /** What came back from one request to M-Pesa. */
-export type MpesaReply =
+export type Reply =
   /** M-Pesa answered with an HTTP status and maybe a readable body. */
   | { readonly _tag: "Answered"; readonly httpStatus: number; readonly body: MpesaBody | undefined }
   /** The connection never opened, so nothing reached M-Pesa. */
@@ -35,7 +35,7 @@ const MpesaBodySchema = Schema.Struct({
   output_error: Text,
 });
 
-export type MpesaBody = typeof MpesaBodySchema.Type;
+type MpesaBody = typeof MpesaBodySchema.Type;
 
 const decodeBody = Schema.decodeUnknownOption(MpesaBodySchema);
 
@@ -121,7 +121,7 @@ interface Reading {
   readonly body: MpesaBody | undefined;
 }
 
-const read = (reply: MpesaReply): Reading => {
+const read = (reply: Reply): Reading => {
   const body = reply._tag === "Answered" ? reply.body : undefined;
   return {
     providerCode: present(body?.output_ResponseCode),
@@ -130,15 +130,15 @@ const read = (reply: MpesaReply): Reading => {
   };
 };
 
-const isOk = (reply: MpesaReply): boolean =>
+const isOk = (reply: Reply): boolean =>
   reply._tag === "Answered" && reply.httpStatus >= 200 && reply.httpStatus < 300;
 
 // Redirects are never followed, so a request that was resent elsewhere is never
 // sent twice. Whatever a redirect says, it isn't M-Pesa's answer to this request.
-const isRedirect = (reply: MpesaReply): boolean =>
+const isRedirect = (reply: Reply): boolean =>
   reply._tag === "Answered" && reply.httpStatus >= 300 && reply.httpStatus < 400;
 
-const verdictOfCreate = (reply: MpesaReply, providerCode: string | undefined): CreateVerdict => {
+const verdictOfCreate = (reply: Reply, providerCode: string | undefined): CreateVerdict => {
   if (reply._tag === "NotSent") return "provider_unavailable";
   if (reply._tag === "Lost" || isRedirect(reply) || providerCode === undefined) return "pending";
   const verdict = lookUp(createVerdicts, providerCode) ?? "pending";
@@ -146,7 +146,7 @@ const verdictOfCreate = (reply: MpesaReply, providerCode: string | undefined): C
   return verdict === "succeeded" && !isOk(reply) ? "pending" : verdict;
 };
 
-export const describeCharge = (reply: MpesaReply, reference: string): ChargeCreated => {
+export const describeCharge = (reply: Reply, reference: string): ChargeCreated => {
   const { providerCode, providerMessage, body } = read(reply);
   const answer = { reference, providerCode, providerMessage };
   const verdict = verdictOfCreate(reply, providerCode);
@@ -161,7 +161,7 @@ export const describeCharge = (reply: MpesaReply, reference: string): ChargeCrea
   return { status: "failed", reason: verdict, ...answer };
 };
 
-export const describeRefund = (reply: MpesaReply, reference: string): RefundCreated => {
+export const describeRefund = (reply: Reply, reference: string): RefundCreated => {
   const { providerCode, providerMessage, body } = read(reply);
   const answer = { reference, providerCode, providerMessage };
   const verdict = verdictOfCreate(reply, providerCode);
@@ -179,7 +179,7 @@ type CheckReading =
 
 // A query that fails says nothing about the Charge itself, so every failure of the
 // query, including a configuration problem, is Pending rather than failed.
-const verdictOfCheck = (reading: Reading, reply: MpesaReply): CheckReading => {
+const verdictOfCheck = (reading: Reading, reply: Reply): CheckReading => {
   if (reply._tag !== "Answered" || isRedirect(reply)) return { verdict: "pending" };
   if (reading.providerCode === notFound.code && reading.providerMessage?.toLowerCase() === notFound.message) {
     return { verdict: "not_found" };
@@ -190,7 +190,7 @@ const verdictOfCheck = (reading: Reading, reply: MpesaReply): CheckReading => {
   return verdict === "pending" ? { verdict } : { verdict, body: reply.body };
 };
 
-export const describeChargeCheck = (reply: MpesaReply, reference: string): ChargeChecked => {
+export const describeChargeCheck = (reply: Reply, reference: string): ChargeChecked => {
   const reading = read(reply);
   const { providerCode, providerMessage } = reading;
   const answer = { reference, providerCode, providerMessage };
@@ -207,7 +207,7 @@ export const describeChargeCheck = (reply: MpesaReply, reference: string): Charg
   }
 };
 
-export const describeRefundCheck = (reply: MpesaReply, reference: string): RefundChecked => {
+export const describeRefundCheck = (reply: Reply, reference: string): RefundChecked => {
   const reading = read(reply);
   const { providerCode, providerMessage } = reading;
   const answer = { reference, providerCode, providerMessage };

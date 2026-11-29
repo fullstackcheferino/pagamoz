@@ -39,14 +39,13 @@ const ports = { charge: "18352", query: "18353", reversal: "18354" } as const;
 
 const makeId = (): string => randomBytes(5).toString("hex").toUpperCase();
 
-// What fetch's own failures look like: the network error sits in `cause`.
-const fetchFailure = (code: string) =>
-  new TypeError("fetch failed", { cause: Object.assign(new Error(code), { code }) });
+// What Node's network failures look like: an Error with the system code.
+const networkFailure = (code: string) => Object.assign(new Error(code), { code });
 
 const fail = (request: HttpClientRequest.HttpClientRequest, code: string) =>
   Effect.fail(
     new HttpClientError.HttpClientError({
-      reason: new HttpClientError.TransportError({ request, cause: fetchFailure(code) }),
+      reason: new HttpClientError.TransportError({ request, cause: networkFailure(code) }),
     }),
   );
 
@@ -144,7 +143,7 @@ export const fakeMpesaHttp = (standIn: MpesaStandIn): Layer.Layer<HttpClient.Htt
           return Effect.never;
         case "connection_dropped":
           hold("paid");
-          return fail(request, "UND_ERR_SOCKET");
+          return fail(request, "ECONNRESET");
         case "provider_error":
           hold("paid");
           return respond(request, documented.internalError(reference));
@@ -172,7 +171,7 @@ export const fakeMpesaHttp = (standIn: MpesaStandIn): Layer.Layer<HttpClient.Htt
         return respond(request, recorded.status(queryReference, conversationId, "Completed"));
       }
       record.checks += 1;
-      if (record.scenario === "check_drops_always") return fail(request, "UND_ERR_SOCKET");
+      if (record.scenario === "check_drops_always") return fail(request, "ECONNRESET");
       if (record.scenario === "check_drops_once" && record.checks === 1) return fail(request, "ECONNRESET");
       const status = { paid: "Completed", pending: "N/A", cancelled: "Cancelled", failed: "Failed" }[
         record.settled
@@ -203,7 +202,7 @@ export const fakeMpesaHttp = (standIn: MpesaStandIn): Layer.Layer<HttpClient.Htt
       }
       charge.refundedMinor += minor;
       held.set(reference, { kind: "refund" });
-      if (charge.scenario === "refund_drops") return fail(request, "UND_ERR_SOCKET");
+      if (charge.scenario === "refund_drops") return fail(request, "ECONNRESET");
       return respond(request, {
         httpStatus: 200,
         body: {

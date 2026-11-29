@@ -1,5 +1,7 @@
 import { type Brand, Result } from "effect";
 
+import { describeInput } from "@/shared/usage/core/pagamoz-usage-error.model";
+
 /** A Mozambican mobile number as its 9-digit national number, such as `841234567`. */
 export type Phone = string & Brand.Brand<"Phone">;
 
@@ -16,7 +18,7 @@ const mobile = /^8[2-7]\d{7}$/;
 export const parse = (input: string): Result.Result<Phone, string> => {
   const national = typeof input === "string" ? prefixed.exec(input.replace(separators, ""))?.[1] : undefined;
   if (national === undefined || !mobile.test(national)) {
-    return Result.fail(`${JSON.stringify(input)} is not a Mozambican mobile number.`);
+    return Result.fail(`${describeInput(input)} is not a Mozambican mobile number.`);
   }
   // The only place a Phone is made, so the only place it is branded.
   return Result.succeed(national as Phone);

@@ -1,12 +1,13 @@
 import { generateKeyPairSync } from "node:crypto";
 import { createServer } from "node:http";
 
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { describe, expect, expectTypeOf, it } from "vitest";
 
-import { liveHttpClient } from "@/app/pagamoz.layer";
+import { makePagamoz } from "@/app/pagamoz.layer";
 import { Pagamoz, PagamozUsageError, Phone } from "@/app/pagamoz.main";
+import { liveHttpClient } from "@/shared/http/core/http-client.live";
 
 // The front door: configuration checked at startup, and the types narrowing the
 // interface to what is configured. The `@ts-expect-error` lines are checked by
@@ -48,6 +49,23 @@ describe("configuration", () => {
     ["an unknown environment", { ...sandbox, environment: "staging" }],
     ["a zero confirmation wait", { ...sandbox, confirmationTimeoutMs: 0 }],
     ["incomplete refund credentials", { ...sandbox, refunds: { securityCredential: "Mpesa2019" } }],
+    ["a blank security credential", { ...sandbox, refunds: { ...refunds, securityCredential: "   " } }],
+    [
+      "an initiator with surrounding spaces",
+      { ...sandbox, refunds: { ...refunds, initiatorIdentifier: " MPesa2018" } },
+    ],
+    [
+      "a public key with characters outside Base64",
+      { ...sandbox, publicKey: `${publicKey.slice(0, 40)}!${publicKey.slice(40)}` },
+    ],
+    [
+      "a public key split over lines",
+      {
+        ...sandbox,
+        publicKey: `${publicKey.slice(0, 64)}
+${publicKey.slice(64)}`,
+      },
+    ],
   ])("throws at startup for %s", (_, mpesa) => {
     // @ts-expect-error -- each of these is invalid on purpose.
     expect(() => new Pagamoz({ mpesa })).toThrow(expect.objectContaining({ code: "invalid_config" }));
@@ -76,36 +94,102 @@ describe("configuration", () => {
     expect(message).not.toBe("");
     expect(message).not.toContain(apiKey);
   });
+  it("never puts a refund credential in its errors", () => {
+    const securityCredential = " secretCredential";
+    let message = "";
+    try {
+      new Pagamoz({ mpesa: { ...sandbox, refunds: { ...refunds, securityCredential } } });
+    } catch (error) {
+      message = String(error);
+    }
+    expect(message).not.toBe("");
+    expect(message).not.toContain("secretCredential");
+  });
 });
 
 describe("the real HTTP client", () => {
-  // A followed 307 would send a Charge's POST twice, so it must come back instead.
-  it.each(["POST", "PUT"] as const)("never follows a redirect, so a %s is sent once", async (method) => {
-    let received = 0;
+  // A loopback server standing in for M-Pesa, answering every request with one status.
+  const serve = async (status: number) => {
+    const received: Array<string> = [];
     const server = createServer((request, response) => {
-      received += 1;
-      response.writeHead(307, { Location: request.url ?? "/" }).end();
+      received.push(`${request.method} ${request.url}`);
+      request.resume();
+      request.on("end", () => {
+        if (status === 0) return; // Never answers.
+        response.writeHead(status, { Location: request.url ?? "/" }).end("{}");
+      });
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    try {
-      const address = server.address();
-      if (address === null || typeof address === "string") throw new Error("The server has no port.");
-      const { port } = address;
-      const status = await Effect.runPromise(
-        HttpClient.execute(
-          HttpClientRequest.make(method)(`http://127.0.0.1:${port}/ipg/`).pipe(
-            HttpClientRequest.bodyJsonUnsafe({ input_Amount: "1" }),
-          ),
-        ).pipe(
-          Effect.map((response) => response.status),
-          Effect.provide(liveHttpClient),
+    const address = server.address();
+    if (address === null || typeof address === "string") throw new Error("The server has no port.");
+    return {
+      port: address.port,
+      received,
+      close: () => {
+        server.closeAllConnections();
+        server.close();
+      },
+    };
+  };
+
+  // The live M-Pesa code on the real HTTP client, with every request sent to the loopback port.
+  const pagamozOn = (port: number) => {
+    const loopback = Layer.effect(
+      HttpClient.HttpClient,
+      Effect.map(HttpClient.HttpClient, (client) =>
+        HttpClient.mapRequest(client, (request) =>
+          HttpClientRequest.setUrl(request, `http://127.0.0.1:${port}${new URL(request.url).pathname}`),
         ),
-      );
-      expect(status).toBe(307);
-      expect(received).toBe(1);
+      ),
+    ).pipe(Layer.provide(liveHttpClient));
+    const pagamoz = makePagamoz({ mpesa: { ...sandbox, confirmationTimeoutMs: 200, refunds } }, loopback);
+    if (pagamoz.refunds === undefined) throw new Error("Refunds are configured.");
+    return { charges: pagamoz.charges, refunds: pagamoz.refunds };
+  };
+
+  const charge = {
+    provider: "mpesa",
+    amount: { value: "500", currency: "MZN" },
+    reference: "order1",
+    phone: "841234567",
+  } as const;
+
+  const refund = { provider: "mpesa", reference: "refund1", transactionId: "TXN1" } as const;
+
+  // fetch resends a request answered with 421 and follows 307 and 308, so each
+  // would send a Charge or Refund twice. It must be sent once, and stay Pending.
+  it.each([421, 307, 308])(
+    "sends a Charge and a Refund answered with %i once, and leaves them Pending",
+    async (status) => {
+      const server = await serve(status);
+      try {
+        const pagamoz = pagamozOn(server.port);
+        expect(await pagamoz.charges.create(charge)).toMatchObject({ status: "pending" });
+        expect(await pagamoz.refunds.create(refund)).toMatchObject({ status: "pending" });
+        expect(server.received).toEqual(["POST /ipg/v1x/c2bPayment/singleStage/", "PUT /ipg/v1x/reversal/"]);
+      } finally {
+        server.close();
+      }
+    },
+  );
+
+  it("leaves a Charge Pending when no answer comes in time, without sending it again", async () => {
+    const server = await serve(0);
+    try {
+      expect(await pagamozOn(server.port).charges.create(charge)).toMatchObject({ status: "pending" });
+      expect(server.received).toHaveLength(1);
     } finally {
       server.close();
     }
+  });
+
+  it("fails a Charge with provider_unavailable when the connection is refused", async () => {
+    const server = await serve(200);
+    server.close();
+    expect(await pagamozOn(server.port).charges.create(charge)).toMatchObject({
+      status: "failed",
+      reason: "provider_unavailable",
+    });
   });
 });
 
@@ -127,6 +211,38 @@ describe("mistakes in a request", () => {
     // @ts-expect-error -- the amount is required.
     const attempt = pagamoz.charges.create({ provider: "mpesa", reference: "order1", phone: "841234567" });
     await expect(attempt).rejects.toMatchObject({ name: "PagamozUsageError", code: "invalid_amount" });
+  });
+
+  describe("with a BigInt where a string belongs, as a JavaScript caller might", () => {
+    const pagamoz = new Pagamoz({ mpesa: { environment: "fake" } });
+    const charge = {
+      provider: "mpesa",
+      amount: { value: "500", currency: "MZN" },
+      reference: "order1",
+      phone: "841234567",
+    } as const;
+
+    it.each([
+      ["provider", { ...charge, provider: 1n }, "unknown_provider"],
+      ["reference", { ...charge, reference: 1n }, "invalid_reference"],
+      ["amount", { ...charge, amount: { value: 500n, currency: "MZN" } }, "invalid_amount"],
+      ["currency", { ...charge, amount: { value: "500", currency: 1n } }, "invalid_amount"],
+      ["description", { ...charge, description: 1n }, "invalid_description"],
+    ])("rejects a BigInt %s with a PagamozUsageError", async (_, request, code) => {
+      // @ts-expect-error -- each of these is invalid on purpose.
+      await expect(pagamoz.charges.create(request)).rejects.toMatchObject({
+        name: "PagamozUsageError",
+        code,
+      });
+    });
+
+    it("fails a BigInt phone number with invalid_phone", async () => {
+      // @ts-expect-error -- the phone number must be a string.
+      expect(await pagamoz.charges.create({ ...charge, phone: 841234567n })).toMatchObject({
+        status: "failed",
+        reason: "invalid_phone",
+      });
+    });
   });
 
   it("reject with a PagamozUsageError when a JavaScript caller passes no request", async () => {

@@ -2,7 +2,7 @@ import { Result } from "effect";
 
 import * as Money from "@/shared/money/core/money.model";
 import * as Phone from "@/shared/phone/core/phone.model";
-import { PagamozUsageError } from "@/shared/usage/core/pagamoz-usage-error.model";
+import { describeInput, PagamozUsageError } from "@/shared/usage/core/pagamoz-usage-error.model";
 
 // M-Pesa's own rules for what a Charge or Refund may contain. Both the live
 // provider and the fake go through these, so they reject the same mistakes.
@@ -60,7 +60,7 @@ export const parseReference = (reference: string): Result.Result<string, Pagamoz
     : Result.fail(
         new PagamozUsageError(
           "invalid_reference",
-          `Reference ${JSON.stringify(reference)} must be 1–20 letters, digits or underscores for M-Pesa.`,
+          `Reference ${describeInput(reference)} must be 1–20 letters, digits or underscores for M-Pesa.`,
         ),
       );
 
@@ -70,7 +70,7 @@ const parseDescription = (description: string): Result.Result<string, PagamozUsa
     : Result.fail(
         new PagamozUsageError(
           "invalid_description",
-          `Description ${JSON.stringify(description)} must be 1–${descriptionMaxLength} characters for M-Pesa.`,
+          `Description ${describeInput(description)} must be 1–${descriptionMaxLength} characters for M-Pesa.`,
         ),
       );
 
