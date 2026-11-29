@@ -1,0 +1,66 @@
+import { Result } from "effect";
+import { FetchHttpClient } from "effect/http";
+
+import { makePagamoz, type PagamozClient, type PagamozConfig } from "@/app/pagamoz.layer";
+import * as PhoneNumber from "@/shared/phone/core/phone.model";
+
+// The package entry. Pagamoz and Phone are the only runtime exports; everything
+// else is internal. Server only: the configuration holds long-lived secrets.
+
+class PagamozInstance {
+  readonly charges: PagamozClient["charges"];
+
+  constructor(config: PagamozConfig) {
+    const client = makePagamoz(config, FetchHttpClient.layer);
+    this.charges = client.charges;
+    if (client.refunds !== undefined) Object.defineProperty(this, "refunds", { value: client.refunds });
+  }
+}
+
+/** The type of a configured pagamoz, such as `Pagamoz<typeof config>`. */
+export type Pagamoz<C extends PagamozConfig = PagamozConfig> = PagamozClient<C>;
+
+/**
+ * Takes and returns money through one provider-neutral vocabulary. Create it once
+ * with an object per Provider:
+ *
+ * ```ts
+ * const pagamoz = new Pagamoz({ mpesa: { environment: "fake" } })
+ * ```
+ *
+ * Throws when the configuration is invalid.
+ */
+// The construct signature is generic so the configuration narrows the interface:
+// only configured Providers are accepted, and `refunds` exists only when refund
+// credentials are configured. A class can't declare a property conditionally, so
+// the class is given this signature instead.
+export const Pagamoz = PagamozInstance as unknown as new <C extends PagamozConfig>(config: C) => Pagamoz<C>;
+
+/** Phone number helpers for checkout forms. */
+export const Phone = {
+  /**
+   * Reads a Mozambican mobile number in any common format (`84 123 4567`,
+   * `+258…`, `00258…`, `0841234567`) and returns its 9-digit national number,
+   * or `undefined` when it can't be valid.
+   */
+  parse: (input: string): string | undefined => Result.getOrUndefined(PhoneNumber.parse(input)),
+};
+
+export type { ChargesClient, PagamozConfig, RefundsClient } from "@/app/pagamoz.layer";
+export type { ChargeCheckRequest, ChargeRequest, ProviderName } from "@/payments/charges/core/charge.model";
+export type { RefundCheckRequest, RefundRequest } from "@/payments/refunds/core/refund.model";
+export type { MpesaConfig } from "@/providers/mpesa/core/mpesa-config.model";
+export type { MpesaChargeRequest, MpesaRefundRequest } from "@/providers/mpesa/core/mpesa.model";
+export type {
+  ChargeChecked,
+  ChargeCreated,
+  Failed,
+  FailureReason,
+  NotFound,
+  Paid,
+  Pending,
+  RefundChecked,
+  Refunded,
+  RefundCreated,
+} from "@/shared/outcomes/core/outcome.model";
+export type { Amount, Currency } from "@/shared/money/core/money.model";
