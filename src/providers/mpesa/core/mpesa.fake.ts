@@ -12,7 +12,7 @@ import type {
   RefundChecked,
   RefundCreated,
 } from "@/shared/outcomes/core/outcome.model";
-import { UsageError } from "@/shared/usage/core/usage-error.model";
+import { PagamozUsageError } from "@/shared/usage/core/pagamoz-usage-error.model";
 
 // An in-memory M-Pesa for the "fake" environment: no network, no credentials.
 // The Payer's phone number chooses the outcome (see mpesa-scenario.model.ts), and
@@ -141,7 +141,12 @@ export const fakeMpesa = (settings: MpesaFakeSettings): Layer.Layer<Mpesa> =>
 
       refund: (refund) => {
         if (settings.refunds === undefined) {
-          return Effect.die(new UsageError("Refunds need mpesa.refunds credentials in the configuration."));
+          return Effect.die(
+            new PagamozUsageError(
+              "refunds_not_configured",
+              "Refunds need mpesa.refunds credentials in the configuration.",
+            ),
+          );
         }
         return Effect.sync((): RefundCreated => {
           const { reference } = refund;

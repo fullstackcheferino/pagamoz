@@ -16,7 +16,7 @@ import type {
   RefundChecked,
   RefundCreated,
 } from "@/shared/outcomes/core/outcome.model";
-import { UsageError } from "@/shared/usage/core/usage-error.model";
+import { PagamozUsageError } from "@/shared/usage/core/pagamoz-usage-error.model";
 
 // The composition root: the one place that chooses and wires implementations.
 // The public Pagamoz class passes the real HTTP client; tests pass a scripted one.
@@ -62,12 +62,15 @@ interface AnyPagamozClient {
 
 const parseConfig = (config: unknown): MpesaConfig.MpesaSettings => {
   if (typeof config !== "object" || config === null || !("mpesa" in config)) {
-    throw new UsageError("Configure at least one provider, such as { mpesa: { environment: ... } }.");
+    throw new PagamozUsageError(
+      "invalid_config",
+      "Configure at least one provider, such as { mpesa: { environment: ... } }.",
+    );
   }
   return MpesaConfig.parse(config.mpesa);
 };
 
-/** Builds pagamoz from its configuration. Throws a UsageError when the configuration is invalid. */
+/** Builds pagamoz from its configuration. Throws a PagamozUsageError when the configuration is invalid. */
 export const makePagamoz = (
   config: PagamozConfig,
   httpClient: Layer.Layer<HttpClient.HttpClient>,
@@ -81,8 +84,8 @@ export const makePagamoz = (
     Layer.mergeAll(liveCharges, liveRefunds).pipe(Layer.provide(mpesaLayer)),
   );
 
-  // Effects run only here, at the edge of each public method. Outcomes never fail;
-  // a programmer mistake rejects the promise with the UsageError itself.
+  // Effects run only here, at the edge of each public method. Results never fail;
+  // a programmer mistake rejects the promise with the PagamozUsageError itself.
   const run = async <A>(effect: Effect.Effect<A, never, Charges | Refunds>): Promise<A> => {
     const exit = await runtime.runPromiseExit(effect);
     if (Exit.isSuccess(exit)) return exit.value;

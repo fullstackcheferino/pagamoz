@@ -2,7 +2,7 @@ import { generateKeyPairSync } from "node:crypto";
 
 import { describe, expect, expectTypeOf, it } from "vitest";
 
-import { Pagamoz, Phone } from "@/app/pagamoz.main";
+import { Pagamoz, PagamozUsageError, Phone } from "@/app/pagamoz.main";
 
 // The front door: configuration checked at startup, and the types narrowing the
 // interface to what is configured. The `@ts-expect-error` lines are checked by
@@ -35,16 +35,21 @@ describe("configuration", () => {
     ["a public key that isn't one", { ...sandbox, publicKey: "bm90IGEga2V5" }],
     ["a malformed service provider code", { ...sandbox, serviceProviderCode: "17-17" }],
     ["an unknown environment", { ...sandbox, environment: "staging" }],
-    ["a zero PIN wait", { ...sandbox, payerTimeoutMs: 0 }],
+    ["a zero confirmation wait", { ...sandbox, confirmationTimeoutMs: 0 }],
     ["incomplete refund credentials", { ...sandbox, refunds: { securityCredential: "Mpesa2019" } }],
   ])("throws at startup for %s", (_, mpesa) => {
     // @ts-expect-error -- each of these is invalid on purpose.
-    expect(() => new Pagamoz({ mpesa })).toThrow(expect.objectContaining({ name: "PagamozUsageError" }));
+    expect(() => new Pagamoz({ mpesa })).toThrow(expect.objectContaining({ code: "invalid_config" }));
   });
 
   it("throws when no provider is configured", () => {
     // @ts-expect-error -- at least one provider is required.
-    expect(() => new Pagamoz({})).toThrow(expect.objectContaining({ name: "PagamozUsageError" }));
+    expect(() => new Pagamoz({})).toThrow(expect.objectContaining({ code: "invalid_config" }));
+  });
+
+  it("throws a PagamozUsageError that callers can check with instanceof", () => {
+    // @ts-expect-error -- an unknown environment is invalid on purpose.
+    expect(() => new Pagamoz({ mpesa: { environment: "staging" } })).toThrow(PagamozUsageError);
   });
 
   it("never puts the API key in its errors", () => {
@@ -57,6 +62,20 @@ describe("configuration", () => {
     }
     expect(message).not.toBe("");
     expect(message).not.toContain(apiKey);
+  });
+});
+
+describe("mistakes in a request", () => {
+  it("reject the promise with a PagamozUsageError and a code", async () => {
+    const pagamoz = new Pagamoz({ mpesa: { environment: "fake" } });
+    const attempt = pagamoz.charges.create({
+      provider: "mpesa",
+      amount: { value: "500,00", currency: "MZN" },
+      reference: "order1",
+      phone: "841234567",
+    });
+    await expect(attempt).rejects.toBeInstanceOf(PagamozUsageError);
+    await expect(attempt).rejects.toMatchObject({ code: "invalid_amount" });
   });
 });
 
@@ -106,14 +125,14 @@ describe("the editor allows only what is configured", () => {
     expect(attempt).toBeTypeOf("function");
   });
 
-  it("makes every outcome be handled", async () => {
-    const created = await pagamoz.charges.create({
+  it("makes every result be handled", async () => {
+    const charge = await pagamoz.charges.create({
       provider: "mpesa",
       amount: { value: "5", currency: "MZN" },
       reference: "order1",
       phone: "841234567",
     });
-    expectTypeOf(created.status).toEqualTypeOf<"paid" | "failed" | "pending">();
+    expectTypeOf(charge.status).toEqualTypeOf<"paid" | "failed" | "pending">();
   });
 });
 

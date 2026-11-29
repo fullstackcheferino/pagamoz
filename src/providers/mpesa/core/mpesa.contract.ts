@@ -3,10 +3,11 @@ import { randomBytes } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import type { ChargesClient, RefundsClient } from "@/app/pagamoz.layer";
+import type { PagamozUsageErrorCode } from "@/shared/usage/core/pagamoz-usage-error.model";
 
 // The contract every M-Pesa back end passes: the fake environment, the live code
 // against a scripted M-Pesa, and the real sandbox. It drives pagamoz only through its
-// public interface, as a project would, and asserts only on outcomes and throws.
+// public interface, as a project would, and asserts only on results and throws.
 // Contract suites import the composition root's types by design (ADR-0003).
 
 export interface MpesaBackEnd {
@@ -105,9 +106,12 @@ export const describeMpesaContract = (backEnd: MpesaBackEnd): void => {
     });
 
     describe("programmer mistakes throw before anything is sent", () => {
-      const expectMistake = async (attempt: (reference: string) => Promise<unknown>) => {
+      const expectMistake = async (
+        code: PagamozUsageErrorCode,
+        attempt: (reference: string) => Promise<unknown>,
+      ) => {
         const reference = makeReference();
-        await expect(attempt(reference)).rejects.toMatchObject({ name: "PagamozUsageError" });
+        await expect(attempt(reference)).rejects.toMatchObject({ name: "PagamozUsageError", code });
         expect(await check(reference)).toMatchObject({ status: "not_found" });
       };
 
@@ -119,11 +123,11 @@ export const describeMpesaContract = (backEnd: MpesaBackEnd): void => {
         ["not a number", "abc"],
         ["empty", ""],
       ])("an amount that is %s", async (_, value) => {
-        await expectMistake((reference) => charge(backEnd.paidPhone, reference, value));
+        await expectMistake("invalid_amount", (reference) => charge(backEnd.paidPhone, reference, value));
       });
 
       it("a description longer than 20 characters", async () => {
-        await expectMistake((reference) =>
+        await expectMistake("invalid_description", (reference) =>
           pagamoz.charges.create({
             provider: "mpesa",
             amount: mzn("500"),
@@ -139,10 +143,9 @@ export const describeMpesaContract = (backEnd: MpesaBackEnd): void => {
         ["is longer than 20 characters", "order_0123456789_0123456789"],
         ["is empty", ""],
       ])("a Reference that %s", async (_, reference) => {
-        await expect(charge(backEnd.paidPhone, reference)).rejects.toMatchObject({
-          name: "PagamozUsageError",
-        });
-        await expect(check(reference)).rejects.toMatchObject({ name: "PagamozUsageError" });
+        const mistake = { name: "PagamozUsageError", code: "invalid_reference" };
+        await expect(charge(backEnd.paidPhone, reference)).rejects.toMatchObject(mistake);
+        await expect(check(reference)).rejects.toMatchObject(mistake);
       });
     });
 
@@ -313,6 +316,7 @@ export const describeMpesaContract = (backEnd: MpesaBackEnd): void => {
       it("a Refund with a malformed amount throws", async () => {
         await expect(refund(await paidCharge(), makeReference(), "1,50")).rejects.toMatchObject({
           name: "PagamozUsageError",
+          code: "invalid_amount",
         });
       });
     });

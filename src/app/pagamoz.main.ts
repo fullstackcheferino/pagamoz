@@ -4,8 +4,8 @@ import { FetchHttpClient } from "effect/http";
 import { makePagamoz, type PagamozClient, type PagamozConfig } from "@/app/pagamoz.layer";
 import * as PhoneNumber from "@/shared/phone/core/phone.model";
 
-// The package entry. Pagamoz and Phone are the only runtime exports; everything
-// else is internal. Server only: the configuration holds long-lived secrets.
+// The package entry. Pagamoz, Phone and PagamozUsageError are the only runtime
+// exports; everything else is internal. Server only: the configuration holds long-lived secrets.
 
 class PagamozInstance {
   readonly charges: PagamozClient["charges"];
@@ -21,14 +21,14 @@ class PagamozInstance {
 export type Pagamoz<C extends PagamozConfig = PagamozConfig> = PagamozClient<C>;
 
 /**
- * Takes and returns money through one provider-neutral vocabulary. Create it once
- * with an object per Provider:
+ * Accepts and refunds payments in Mozambique with one simple API. Create it once
+ * with an object per provider:
  *
  * ```ts
  * const pagamoz = new Pagamoz({ mpesa: { environment: "fake" } })
  * ```
  *
- * Throws when the configuration is invalid.
+ * Throws a `PagamozUsageError` when the configuration is invalid.
  */
 // The construct signature is generic so the configuration narrows the interface:
 // only configured Providers are accepted, and `refunds` exists only when refund
@@ -46,6 +46,10 @@ export const Phone = {
   parse: (input: string): string | undefined => Result.getOrUndefined(PhoneNumber.parse(input)),
 };
 
+export {
+  PagamozUsageError,
+  type PagamozUsageErrorCode,
+} from "@/shared/usage/core/pagamoz-usage-error.model";
 export type { ChargesClient, PagamozConfig, RefundsClient } from "@/app/pagamoz.layer";
 export type { ChargeCheckRequest, ChargeRequest, ProviderName } from "@/payments/charges/core/charge.model";
 export type { RefundCheckRequest, RefundRequest } from "@/payments/refunds/core/refund.model";

@@ -14,7 +14,7 @@ import {
 import type { MpesaLiveSettings } from "@/providers/mpesa/core/mpesa-config.model";
 import * as MpesaRules from "@/providers/mpesa/core/mpesa.model";
 import { Mpesa } from "@/providers/mpesa/core/mpesa.service";
-import { UsageError } from "@/shared/usage/core/usage-error.model";
+import { PagamozUsageError } from "@/shared/usage/core/pagamoz-usage-error.model";
 
 const hosts = {
   sandbox: "https://api.sandbox.vm.co.mz",
@@ -54,6 +54,12 @@ const replyOfError = (error: HttpClientError.HttpClientError): MpesaReply =>
 
 const lost: MpesaReply = { _tag: "Lost" };
 
+// M-Pesa's gateway only checks that an Origin header is present: the sandbox gives
+// the same answer for `developer.mpesa.vm.co.mz`, `*` and `https://example.com`, and
+// refuses a request without one (research §2.3). So pagamoz always sends `*`.
+// Production hasn't been tried yet; confirm it on the first production charge.
+const origin = "*";
+
 // A fresh third-party reference for each status query, in case M-Pesa treats a
 // reused one as a duplicate request.
 const makeQueryReference = (): string => `q${randomBytes(9).toString("hex")}`;
@@ -77,7 +83,7 @@ export const liveMpesa = (settings: MpesaLiveSettings): Layer.Layer<Mpesa, never
           { key: publicKey, padding: constants.RSA_PKCS1_PADDING },
           Buffer.from(settings.apiKey),
         ).toString("base64")}`,
-        Origin: settings.origin,
+        Origin: origin,
         "Content-Type": "application/json",
       });
 
@@ -140,7 +146,7 @@ export const liveMpesa = (settings: MpesaLiveSettings): Layer.Layer<Mpesa, never
                   input_ServiceProviderCode: settings.serviceProviderCode,
                 }),
               ),
-            Duration.millis(settings.payerTimeoutMs),
+            Duration.millis(settings.confirmationTimeoutMs),
           ).pipe(Effect.map((reply) => describeCharge(reply, charge.reference))),
 
         checkCharge: (reference) =>
@@ -149,7 +155,12 @@ export const liveMpesa = (settings: MpesaLiveSettings): Layer.Layer<Mpesa, never
         refund: (refund) => {
           const credentials = settings.refunds;
           if (credentials === undefined) {
-            return Effect.die(new UsageError("Refunds need mpesa.refunds credentials in the configuration."));
+            return Effect.die(
+              new PagamozUsageError(
+                "refunds_not_configured",
+                "Refunds need mpesa.refunds credentials in the configuration.",
+              ),
+            );
           }
           return sendOnce(
             () =>
@@ -166,7 +177,7 @@ export const liveMpesa = (settings: MpesaLiveSettings): Layer.Layer<Mpesa, never
                     : { input_ReversalAmount: MpesaRules.formatAmount(refund.money) }),
                 }),
               ),
-            Duration.millis(settings.payerTimeoutMs),
+            Duration.millis(settings.confirmationTimeoutMs),
           ).pipe(Effect.map((reply) => describeRefund(reply, refund.reference)));
         },
 

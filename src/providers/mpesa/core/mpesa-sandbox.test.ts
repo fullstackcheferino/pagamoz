@@ -30,7 +30,7 @@ if (enabled) {
           apiKey: env("MPESA_API_KEY"),
           publicKey: env("MPESA_PUBLIC_KEY"),
           serviceProviderCode: env("MPESA_SERVICE_PROVIDER_CODE"),
-          payerTimeoutMs: 180_000,
+          confirmationTimeoutMs: 180_000,
         },
       }),
     paidPhone: env("MPESA_TEST_PHONE"),

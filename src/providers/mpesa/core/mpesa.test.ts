@@ -33,7 +33,7 @@ describeMpesaContract({
           publicKey: publicKey.export({ format: "der", type: "spki" }).toString("base64"),
           serviceProviderCode,
           // Short, so the stand-in that never answers runs the wait out quickly.
-          payerTimeoutMs: 50,
+          confirmationTimeoutMs: 50,
           refunds,
         },
       },
