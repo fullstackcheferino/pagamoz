@@ -14,7 +14,7 @@ import * as PhoneNumber from "@/shared/phone/core/phone.model";
 // sandbox's recorded responses and the documented ones it can't trigger on demand,
 // keyed on the same special phone numbers as the fake.
 
-export interface MpesaStandIn {
+interface MpesaStandIn {
   /** The private half of the key pair whose public half pagamoz is configured with. */
   readonly privateKey: KeyObject;
   readonly apiKey: string;

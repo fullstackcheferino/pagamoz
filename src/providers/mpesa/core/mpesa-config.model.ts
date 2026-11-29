@@ -16,7 +16,10 @@ const looksLikeApiKey = Schema.makeFilter<string>((apiKey) =>
     : `apiKey must be the ${apiKeyLength}-character API key from the M-Pesa portal`,
 );
 
-const base64Pattern = /^[A-Za-z0-9+/]+={0,2}$/;
+// Node's Base64 decoder skips characters outside the alphabet and tolerates bad
+// padding, so only text that encodes back to itself is the key as the portal shows it.
+const isCanonicalBase64 = (text: string): boolean =>
+  text !== "" && Buffer.from(text, "base64").toString("base64") === text;
 
 /** Reads the Base64 public key from the M-Pesa portal. Throws when it isn't one. */
 export const readPublicKey = (publicKey: string): KeyObject =>
@@ -32,10 +35,9 @@ export const encryptApiKey = (publicKey: KeyObject, apiKey: string): string =>
   );
 
 // Making a token here means a key of the wrong type or size fails at startup
-// instead of at the first checkout. Base64 decoding skips characters outside its
-// alphabet, so those are rejected first rather than silently dropped.
+// instead of at the first checkout.
 const encryptsApiKey = Schema.makeFilter<string>((publicKey) => {
-  if (!base64Pattern.test(publicKey))
+  if (!isCanonicalBase64(publicKey))
     return "publicKey must be Base64, on one line, as the M-Pesa portal shows it";
   try {
     const key = readPublicKey(publicKey);
@@ -63,7 +65,7 @@ export interface MpesaRefundCredentials {
 }
 
 /** Real M-Pesa, in its sandbox or in production. */
-export interface MpesaLiveConfig {
+interface MpesaLiveConfig {
   readonly environment: "sandbox" | "production";
   /** The 32-character API key from the M-Pesa portal. */
   readonly apiKey: string;
@@ -78,7 +80,7 @@ export interface MpesaLiveConfig {
 }
 
 /** An in-memory M-Pesa that needs no credentials and no network. */
-export interface MpesaFakeConfig {
+interface MpesaFakeConfig {
   readonly environment: "fake";
   readonly confirmationTimeoutMs?: number;
   /** Any values. They are accepted so the fake has the same shape as the real configuration. */

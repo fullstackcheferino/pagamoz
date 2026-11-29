@@ -1,5 +1,6 @@
 import * as http from "node:http";
 import * as https from "node:https";
+import * as zlib from "node:zlib";
 
 import { Effect, Layer } from "effect";
 import { HttpClient, HttpClientError, type HttpClientRequest, HttpClientResponse } from "effect/http";
@@ -9,6 +10,7 @@ import { HttpClient, HttpClientError, type HttpClientRequest, HttpClientResponse
 // itself: it follows redirects, and the Fetch Standard has it resend a request
 // answered with 421 Misdirected Request on a new connection. Node's http module
 // sends each request exactly once, and every answer, a redirect included, comes back.
+// Unlike fetch it doesn't decompress either, so that is done here.
 
 // Statuses a web Response can't have a body with.
 const nullBodyStatuses = new Set([204, 205, 304]);
@@ -23,6 +25,31 @@ const readHeaders = (rawHeaders: ReadonlyArray<string>): Headers => {
   return headers;
 };
 
+// The encodings the client asks for, and decodes.
+const acceptEncoding = "gzip, deflate, br";
+
+const decoders: Readonly<Record<string, (content: Buffer) => Buffer>> = {
+  identity: (content) => content,
+  gzip: zlib.gunzipSync,
+  "x-gzip": zlib.gunzipSync,
+  deflate: zlib.inflateSync,
+  br: zlib.brotliDecompressSync,
+};
+
+// Content-Encoding lists the encodings in the order they were applied, so they
+// are undone last to first. An unknown one fails, rather than passing on bytes
+// that can't be read.
+const decode = (content: Buffer, contentEncoding: string | undefined): Buffer =>
+  (contentEncoding ?? "")
+    .split(",")
+    .map((encoding) => encoding.trim().toLowerCase())
+    .filter((encoding) => encoding !== "")
+    .reduceRight((decoded, encoding) => {
+      const decoder = Object.hasOwn(decoders, encoding) ? decoders[encoding] : undefined;
+      if (decoder === undefined) throw new Error(`Unsupported Content-Encoding ${encoding}.`);
+      return decoder(decoded);
+    }, content);
+
 const send = (
   request: HttpClientRequest.HttpClientRequest,
   url: URL,
@@ -31,8 +58,11 @@ const send = (
 ): Promise<Response> =>
   new Promise((resolve, reject) => {
     const transport = url.protocol === "http:" ? http : https;
-    const headers =
-      body === undefined ? request.headers : { ...request.headers, "content-length": `${body.length}` };
+    const headers = {
+      "accept-encoding": acceptEncoding,
+      ...request.headers,
+      ...(body === undefined ? {} : { "content-length": `${body.length}` }),
+    };
     const outgoing = transport.request(url, { method: request.method, headers, signal }, (incoming) => {
       const chunks: Array<Buffer> = [];
       incoming.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -43,8 +73,20 @@ const send = (
           reject(new RangeError(`Unexpected HTTP status ${status}.`));
           return;
         }
-        const content = nullBodyStatuses.has(status) ? null : Buffer.concat(chunks);
-        resolve(new Response(content, { status, headers: readHeaders(incoming.rawHeaders) }));
+        const headers = readHeaders(incoming.rawHeaders);
+        let content: Buffer | null = null;
+        if (!nullBodyStatuses.has(status)) {
+          try {
+            content = decode(Buffer.concat(chunks), incoming.headers["content-encoding"]);
+          } catch (error) {
+            reject(error);
+            return;
+          }
+        }
+        // The body is decoded, so these no longer describe it.
+        headers.delete("content-encoding");
+        headers.delete("content-length");
+        resolve(new Response(content, { status, headers }));
       });
     });
     outgoing.on("error", reject);

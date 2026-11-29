@@ -1,6 +1,6 @@
 import { Result } from "effect";
 
-import { describeInput } from "@/shared/usage/core/pagamoz-usage-error.model";
+import * as Usage from "@/shared/usage/core/usage.model";
 
 // Amounts are integers of the currency's smallest unit. There is no floating
 // point anywhere: text is split into whole and fractional digits and combined
@@ -35,12 +35,12 @@ export const parse = (amount: Amount): Result.Result<Money, string> => {
   }
   const { value, currency } = amount;
   if (typeof currency !== "string" || !isCurrency(currency)) {
-    return Result.fail(`Unsupported currency ${describeInput(currency)}.`);
+    return Result.fail(`Unsupported currency ${Usage.describeInput(currency)}.`);
   }
   const match = typeof value === "string" ? amountPattern.exec(value) : null;
   if (match === null) {
     return Result.fail(
-      `Malformed amount ${describeInput(value)}. Write it like "500" or "500.00", with no sign, spaces, commas or thousands separators.`,
+      `Malformed amount ${Usage.describeInput(value)}. Write it like "500" or "500.00", with no sign, spaces, commas or thousands separators.`,
     );
   }
   const decimals = decimalsByCurrency[currency];

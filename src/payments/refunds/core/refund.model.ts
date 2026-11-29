@@ -1,4 +1,4 @@
-import type { ProviderName } from "@/payments/charges/core/charge.model";
+import type { ProviderName } from "@/shared/providers/core/provider.model";
 import type { MpesaRefundRequest } from "@/providers/mpesa/core/mpesa.model";
 
 interface RefundRequests {

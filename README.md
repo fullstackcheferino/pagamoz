@@ -290,7 +290,7 @@ The original code is always in `providerCode`, so you can match it against this 
 | M-Pesa answer | Result |
 | --- | --- |
 | `INS-0` | `paid` (or `refunded`) |
-| `INS-1` (internal error), `INS-9` (request timeout), `INS-23` (unknown status), any code not listed here, a redirect, or no answer at all | `pending` |
+| `INS-1` (internal error), `INS-9` (request timeout), `INS-23` (unknown status), any code not listed here, any answer on a redirect or HTTP 421 (misdirected), or no answer at all | `pending` |
 | `INS-5` | `failed` / `cancelled_by_payer` |
 | `INS-10` | `failed` / `duplicate_reference` |
 | `INS-16`, or a connection that never opened | `failed` / `provider_unavailable` |
@@ -306,7 +306,7 @@ When you check a charge or refund:
 | `INS-0` with status `Completed` | `paid` (or `refunded`) |
 | `INS-0` with status `Cancelled` or `Expired` | `failed` / `cancelled_by_payer` |
 | `INS-0` with status `Failed` | `failed` / `rejected` |
-| Anything else, including `INS-20` with any other message, or no answer | `pending` |
+| Anything else, including `INS-20` with any other message, any answer on a redirect or HTTP 421, or no answer | `pending` |
 
 M-Pesa's code list isn't authoritative, so pagamoz treats anything it can't be sure of as `pending`. `INS-1` in particular is known to hide real failures such as insufficient funds. M-Pesa has no known code for a wallet limit, so it never gives `limit_exceeded` yet.
 

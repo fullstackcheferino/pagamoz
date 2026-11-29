@@ -1,7 +1,7 @@
 import { Cause, type Effect, Exit, Layer, ManagedRuntime, Result } from "effect";
 import type { HttpClient } from "effect/http";
 
-import type { ChargeCheckRequest, ChargeRequest, ProviderName } from "@/payments/charges/core/charge.model";
+import type { ChargeCheckRequest, ChargeRequest } from "@/payments/charges/core/charge.model";
 import { liveCharges } from "@/payments/charges/core/charges.live";
 import { Charges } from "@/payments/charges/core/charges.service";
 import type { RefundCheckRequest, RefundRequest } from "@/payments/refunds/core/refund.model";
@@ -16,6 +16,7 @@ import type {
   RefundChecked,
   RefundCreated,
 } from "@/shared/outcomes/core/outcome.model";
+import type { ProviderName } from "@/shared/providers/core/provider.model";
 import { PagamozUsageError } from "@/shared/usage/core/pagamoz-usage-error.model";
 
 // The composition root: the one place that chooses and wires implementations.

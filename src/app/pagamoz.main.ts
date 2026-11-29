@@ -51,10 +51,11 @@ export {
   type PagamozUsageErrorCode,
 } from "@/shared/usage/core/pagamoz-usage-error.model";
 export type { ChargesClient, PagamozConfig, RefundsClient } from "@/app/pagamoz.layer";
-export type { ChargeCheckRequest, ChargeRequest, ProviderName } from "@/payments/charges/core/charge.model";
+export type { ChargeCheckRequest, ChargeRequest } from "@/payments/charges/core/charge.model";
 export type { RefundCheckRequest, RefundRequest } from "@/payments/refunds/core/refund.model";
 export type { MpesaConfig } from "@/providers/mpesa/core/mpesa-config.model";
 export type { MpesaChargeRequest, MpesaRefundRequest } from "@/providers/mpesa/core/mpesa.model";
+export type { ProviderName } from "@/shared/providers/core/provider.model";
 export type {
   ChargeChecked,
   ChargeCreated,

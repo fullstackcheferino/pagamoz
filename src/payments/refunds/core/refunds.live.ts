@@ -1,10 +1,10 @@
 import { Effect, Layer } from "effect";
 
-import * as Charge from "@/payments/charges/core/charge.model";
 import { Refunds } from "@/payments/refunds/core/refunds.service";
 import * as MpesaRules from "@/providers/mpesa/core/mpesa.model";
 import { Mpesa } from "@/providers/mpesa/core/mpesa.service";
-import { getOrDie } from "@/shared/usage/core/pagamoz-usage-error.model";
+import * as Provider from "@/shared/providers/core/provider.model";
+import * as Usage from "@/shared/usage/core/usage.model";
 
 export const liveRefunds: Layer.Layer<Refunds, never, Mpesa> = Layer.effect(
   Refunds,
@@ -12,13 +12,13 @@ export const liveRefunds: Layer.Layer<Refunds, never, Mpesa> = Layer.effect(
     const mpesa = yield* Mpesa;
     return {
       create: Effect.fn("Refunds.create")(function* (request) {
-        yield* getOrDie(Charge.parseProvider(request));
-        const refund = yield* getOrDie(MpesaRules.parseRefund(request));
+        yield* Usage.getOrDie(Provider.parse(request));
+        const refund = yield* Usage.getOrDie(MpesaRules.parseRefund(request));
         return yield* mpesa.refund(refund);
       }),
       check: Effect.fn("Refunds.check")(function* (request) {
-        yield* getOrDie(Charge.parseProvider(request));
-        const reference = yield* getOrDie(MpesaRules.parseReference(request.reference));
+        yield* Usage.getOrDie(Provider.parse(request));
+        const reference = yield* Usage.getOrDie(MpesaRules.parseReference(request.reference));
         return yield* mpesa.checkRefund(reference);
       }),
     };

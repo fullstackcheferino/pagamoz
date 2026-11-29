@@ -1,5 +1,3 @@
-import { Effect, Result } from "effect";
-
 // A programmer mistake: invalid configuration, a malformed amount, a description
 // that is too long or a Reference the provider would reject. It is the only thing
 // pagamoz ever throws; everything that can happen to a Charge or Refund comes back
@@ -31,19 +29,3 @@ export class PagamozUsageError extends Error {
     this.code = code;
   }
 }
-
-/**
- * Describes a value a caller passed, for an error message. It never throws, since
- * the value isn't validated yet: JSON.stringify throws on a BigInt or a cycle.
- */
-export const describeInput = (value: unknown): string => {
-  if (typeof value === "string") return JSON.stringify(value);
-  if (typeof value === "bigint") return `${value}n`;
-  if (typeof value === "object" && value !== null) return Array.isArray(value) ? "an array" : "an object";
-  if (typeof value === "function") return "a function";
-  return String(value);
-};
-
-/** Continues with a valid value, or stops with the PagamozUsageError describing the mistake. */
-export const getOrDie = <A>(result: Result.Result<A, PagamozUsageError>): Effect.Effect<A> =>
-  Result.isSuccess(result) ? Effect.succeed(result.success) : Effect.die(result.failure);

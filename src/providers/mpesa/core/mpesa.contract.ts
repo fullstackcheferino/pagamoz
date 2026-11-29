@@ -10,7 +10,7 @@ import type { PagamozUsageErrorCode } from "@/shared/usage/core/pagamoz-usage-er
 // public interface, as a project would, and asserts only on results and throws.
 // Contract suites import the composition root's types by design (ADR-0003).
 
-export interface MpesaBackEnd {
+interface MpesaBackEnd {
   readonly name: string;
   /** A fresh pagamoz configured for M-Pesa. */
   readonly make: () => {

@@ -133,14 +133,18 @@ const read = (reply: Reply): Reading => {
 const isOk = (reply: Reply): boolean =>
   reply._tag === "Answered" && reply.httpStatus >= 200 && reply.httpStatus < 300;
 
-// Redirects are never followed, so a request that was resent elsewhere is never
-// sent twice. Whatever a redirect says, it isn't M-Pesa's answer to this request.
-const isRedirect = (reply: Reply): boolean =>
-  reply._tag === "Answered" && reply.httpStatus >= 300 && reply.httpStatus < 400;
+// A redirect or a 421 Misdirected Request says the request reached the wrong
+// place, so its body isn't M-Pesa's answer to it. Redirects are never followed,
+// so the request is never sent twice, and the outcome stays unknown. For a check,
+// that matters most: a misdirected "Missing Reference" can't prove M-Pesa never
+// received the Reference.
+const isMisdirected = (reply: Reply): boolean =>
+  reply._tag === "Answered" &&
+  ((reply.httpStatus >= 300 && reply.httpStatus < 400) || reply.httpStatus === 421);
 
 const verdictOfCreate = (reply: Reply, providerCode: string | undefined): CreateVerdict => {
   if (reply._tag === "NotSent") return "provider_unavailable";
-  if (reply._tag === "Lost" || isRedirect(reply) || providerCode === undefined) return "pending";
+  if (reply._tag === "Lost" || isMisdirected(reply) || providerCode === undefined) return "pending";
   const verdict = lookUp(createVerdicts, providerCode) ?? "pending";
   // A success code on an error status is a contradiction, so it proves nothing.
   return verdict === "succeeded" && !isOk(reply) ? "pending" : verdict;
@@ -180,7 +184,7 @@ type CheckReading =
 // A query that fails says nothing about the Charge itself, so every failure of the
 // query, including a configuration problem, is Pending rather than failed.
 const verdictOfCheck = (reading: Reading, reply: Reply): CheckReading => {
-  if (reply._tag !== "Answered" || isRedirect(reply)) return { verdict: "pending" };
+  if (reply._tag !== "Answered" || isMisdirected(reply)) return { verdict: "pending" };
   if (reading.providerCode === notFound.code && reading.providerMessage?.toLowerCase() === notFound.message) {
     return { verdict: "not_found" };
   }
