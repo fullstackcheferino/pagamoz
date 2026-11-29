@@ -1,0 +1,43 @@
+{
+  "name": "pagamoz",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Accept and refund payments in Mozambique with one simple API. M-Pesa is supported today, with more providers on the way.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fullstackcheferino/pagamoz.git"
+  },
+  "homepage": "https://github.com/fullstackcheferino/pagamoz#readme",
+  "bugs": "https://github.com/fullstackcheferino/pagamoz/issues",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/pagamoz.main.d.mts",
+      "import": "./dist/pagamoz.main.mjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "test:sandbox": "vitest run --mode sandbox src/providers/mpesa/core/mpesa-sandbox.test.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check",
+    "format": "biome format --write",
+    "build": "tsdown"
+  },
+  "dependencies": {
+    "effect": "^4.1.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@types/node": "^24.19.4",
+    "tsdown": "^0.23.7",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

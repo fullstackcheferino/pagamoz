@@ -9,6 +9,7 @@ Research notes for `pagamoz`, gathered 2026-11-29. Nothing here is a design. It 
 | **[1P]** | Confirmed by the provider's or regulator's own public material. |
 | **[3P-consensus]** | Not in public first-party docs, but several independent third-party implementations agree. |
 | **[3P-single]** | Only one third-party source says it, or the sources disagree. Treat it as a hypothesis. |
+| **[observed]** | Seen in our own requests to the M-Pesa sandbox (§6.9 and §2.3). |
 | **[unknown]** | No usable source was found. |
 
 Code references point to the commit that was read, written as `repo@sha path:line`.
@@ -107,7 +108,16 @@ Code references point to the commit that was read, written as `repo@sha path:lin
 **Other headers.**
 
 - `Content-Type: application/json` **[3P-consensus]**.
-- `Origin` is required **[3P-consensus]**. Every SDK uses `developer.mpesa.vm.co.mz` for the sandbox. The right production value is **[unknown]**. SDKs use the same value, `*`, or a user-configured one.
+- `Origin` must be present, but its value isn't checked **[observed]** in the sandbox. Every SDK uses `developer.mpesa.vm.co.mz` for the sandbox, and for production they use the same value, `*`, or a user-configured one. A status lookup for an unknown reference, 2026-11-29:
+
+  | `Origin` sent | Sandbox answer |
+  | --- | --- |
+  | `developer.mpesa.vm.co.mz` | 400 `INS-20`, a normal answer |
+  | `*` | 400 `INS-20`, a normal answer |
+  | `https://example.com` | 400 `INS-20`, a normal answer |
+  | no header | 403 `Origin header is missing` |
+
+  So the gateway only checks that the header is there, and pagamoz always sends `Origin: *` in both environments. Production hasn't been tried yet **[unknown]**: confirm it on the first production charge.
 - The Python portal SDK also sets `Host` (`open_api.py:43`).
 
 ### 2.4 Hosts and ports
@@ -252,7 +262,7 @@ Observations:
 | Host | `api.sandbox.vm.co.mz` **[3P-consensus]** | `api.vm.co.mz` **[3P-consensus]**. Not `api.mpesa.vm.co.mz`, which does not resolve. |
 | Ports | 18345/18349/18352/18353/18354/19323 | Same **[3P-consensus]** |
 | Credentials | Self-service in the portal **[1P]** | Issued after the contract **[3P-single]** |
-| Origin | `developer.mpesa.vm.co.mz` **[3P-consensus]** | **[unknown]** |
+| Origin | Any value; only its presence is checked **[observed]** (§2.3). pagamoz sends `*`. | **[unknown]**. pagamoz sends `*`; confirm on the first production charge. |
 | Test MSISDN | `258843330333` appears in every example **[3P-consensus]**. Whether the sandbox accepts other numbers is **[unknown]**. | Real 84/85 numbers |
 
 ---
@@ -640,7 +650,7 @@ Findings:
 
 ## 7. Open questions and unknowns
 
-1. **M-Pesa production `Origin` value** and whether production requires **IP whitelisting**. Ask Vodacom.
+1. **Whether M-Pesa production accepts `Origin: *`**, as the sandbox does (§2.3), and whether production requires **IP whitelisting**. Confirm `Origin` on the first production charge; ask Vodacom about whitelisting.
 2. **M-Pesa sync C2B server-side timeout**, and whether INS-9 or an `Expired` status is what you get when it expires. This can be measured in the sandbox.
 3. **M-Pesa async details:** the exact callback body, the expected reply, retry behaviour and any authentication. Today we have only karson's transcription. Viewing the logged-in `/apis/` pages would settle it.
 4. **Query Customer Name:** whether it is generally available in production, and its real response fields (`output_CustomerName` vs `output_FirstName`/`output_SecondName`).
