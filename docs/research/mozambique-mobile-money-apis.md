@@ -618,7 +618,7 @@ These are observations tied to sources, not a proposal.
 
 ### 6.9 Sandbox experiment, 2026-11-29 [observed]
 
-Run with `scripts/mpesa-check-by-reference.mjs` against `api.sandbox.vm.co.mz`, using one 1 MT C2B charge confirmed by PIN. This is one run, so treat it as strong evidence rather than a guarantee.
+Run with `scripts/mpesa-check-by-reference.mjs` against `api.sandbox.vm.co.mz`, using 1 MT C2B charges confirmed by PIN. There were three runs and two charges, and every request that got an answer gave the same answer each time. That is strong evidence rather than a guarantee.
 
 | Step | Request | HTTP | Code | What came back |
 | --- | --- | --- | --- | --- |
@@ -634,7 +634,7 @@ Findings:
 - **A reference M-Pesa has never seen gives INS-20 "Missing Reference"** on a status query, even though §2.6 documents INS-20 as "Not All Parameters Provided". It can only be read as "not found" when the client has sent every parameter.
 - **Each status query gets its own `output_ConversationID`**, and the `output_ThirdPartyReference` echoed back is the query's own reference, not the charge's.
 - **A reused reference is rejected with 409 INS-10**, and no new charge is made. After an unclear outcome, INS-10 on a retry means "this reference already exists", not that the payment failed.
-- **The network can drop.** In the first run, all three lookups failed to connect after about 10 s, and a repeat charge failed in under 1 s, right after a successful charge. A second run minutes later worked. The cause is unknown; it may have been a network blip or the WAF.
+- **The network can drop.** In the first run, all three lookups failed to connect after about 10 s, and a repeat charge failed in under 1 s, right after a successful charge. A lookup-only run minutes later worked. So did a third full run, with a new charge followed straight away by every lookup, which charged in about 9 s and answered each lookup in 0.3–3 s. The failure is intermittent and its cause is unknown; it may have been a network blip or the WAF.
 
 ---
 
