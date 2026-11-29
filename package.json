@@ -2,7 +2,13 @@
   "name": "pagamoz",
   "version": "0.1.0",
   "private": true,
-  "description": "Take and return money through Mozambican mobile money behind one provider-neutral vocabulary.",
+  "description": "Accept and refund payments in Mozambique with one simple API. M-Pesa is supported today, with more providers on the way.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fullstackcheferino/pagamoz.git"
+  },
+  "homepage": "https://github.com/fullstackcheferino/pagamoz#readme",
+  "bugs": "https://github.com/fullstackcheferino/pagamoz/issues",
   "type": "module",
   "engines": {
     "node": ">=20"
