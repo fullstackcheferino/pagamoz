@@ -103,9 +103,14 @@ const checkVerdicts: Readonly<Record<string, CheckVerdict>> = {
 };
 
 // The sandbox answers a status query for a Reference it has never seen with
-// INS-20 "Missing Reference". INS-20 otherwise means "not all parameters
-// provided", but pagamoz always sends every parameter, so here it means not found.
-const notFoundCode = "INS-20";
+// INS-20 "Missing Reference". INS-20 is documented as "Not All Parameters
+// Provided", which says nothing about the Charge, so only the observed message
+// means not found. not_found tells a caller it may charge again, so it has to be sure.
+const notFound = { code: "INS-20", message: "missing reference" } as const;
+
+// Own keys only, so a code such as "constructor" can't pick up something inherited.
+const lookUp = <V>(table: Readonly<Record<string, V>>, key: string): V | undefined =>
+  Object.hasOwn(table, key) ? table[key] : undefined;
 
 const present = (text: string | null | undefined): string | undefined =>
   text === null || text === undefined || text.trim() === "" ? undefined : text.trim();
@@ -128,10 +133,15 @@ const read = (reply: MpesaReply): Reading => {
 const isOk = (reply: MpesaReply): boolean =>
   reply._tag === "Answered" && reply.httpStatus >= 200 && reply.httpStatus < 300;
 
+// Redirects are never followed, so a request that was resent elsewhere is never
+// sent twice. Whatever a redirect says, it isn't M-Pesa's answer to this request.
+const isRedirect = (reply: MpesaReply): boolean =>
+  reply._tag === "Answered" && reply.httpStatus >= 300 && reply.httpStatus < 400;
+
 const verdictOfCreate = (reply: MpesaReply, providerCode: string | undefined): CreateVerdict => {
   if (reply._tag === "NotSent") return "provider_unavailable";
-  if (reply._tag === "Lost" || providerCode === undefined) return "pending";
-  const verdict = createVerdicts[providerCode] ?? "pending";
+  if (reply._tag === "Lost" || isRedirect(reply) || providerCode === undefined) return "pending";
+  const verdict = lookUp(createVerdicts, providerCode) ?? "pending";
   // A success code on an error status is a contradiction, so it proves nothing.
   return verdict === "succeeded" && !isOk(reply) ? "pending" : verdict;
 };
@@ -169,36 +179,40 @@ type CheckReading =
 
 // A query that fails says nothing about the Charge itself, so every failure of the
 // query, including a configuration problem, is Pending rather than failed.
-const verdictOfCheck = (reply: MpesaReply, providerCode: string | undefined): CheckReading => {
-  if (reply._tag !== "Answered") return { verdict: "pending" };
-  if (providerCode === notFoundCode) return { verdict: "not_found" };
-  if (providerCode !== "INS-0" || !isOk(reply)) return { verdict: "pending" };
+const verdictOfCheck = (reading: Reading, reply: MpesaReply): CheckReading => {
+  if (reply._tag !== "Answered" || isRedirect(reply)) return { verdict: "pending" };
+  if (reading.providerCode === notFound.code && reading.providerMessage?.toLowerCase() === notFound.message) {
+    return { verdict: "not_found" };
+  }
+  if (reading.providerCode !== "INS-0" || !isOk(reply)) return { verdict: "pending" };
   const status = present(reply.body?.output_ResponseTransactionStatus);
-  const verdict = status === undefined ? "pending" : (checkVerdicts[status] ?? "pending");
+  const verdict = status === undefined ? "pending" : (lookUp(checkVerdicts, status) ?? "pending");
   return verdict === "pending" ? { verdict } : { verdict, body: reply.body };
 };
 
 export const describeChargeCheck = (reply: MpesaReply, reference: string): ChargeChecked => {
-  const { providerCode, providerMessage } = read(reply);
+  const reading = read(reply);
+  const { providerCode, providerMessage } = reading;
   const answer = { reference, providerCode, providerMessage };
-  const reading = verdictOfCheck(reply, providerCode);
-  switch (reading.verdict) {
+  const checked = verdictOfCheck(reading, reply);
+  switch (checked.verdict) {
     case "not_found":
       return { status: "not_found", ...answer };
     case "pending":
       return { status: "pending", ...answer };
     case "succeeded":
-      return { status: "paid", transactionId: present(reading.body?.output_TransactionID), ...answer };
+      return { status: "paid", transactionId: present(checked.body?.output_TransactionID), ...answer };
     default:
-      return { status: "failed", reason: reading.verdict, ...answer };
+      return { status: "failed", reason: checked.verdict, ...answer };
   }
 };
 
 export const describeRefundCheck = (reply: MpesaReply, reference: string): RefundChecked => {
-  const { providerCode, providerMessage } = read(reply);
+  const reading = read(reply);
+  const { providerCode, providerMessage } = reading;
   const answer = { reference, providerCode, providerMessage };
-  const reading = verdictOfCheck(reply, providerCode);
-  switch (reading.verdict) {
+  const checked = verdictOfCheck(reading, reply);
+  switch (checked.verdict) {
     case "not_found":
       return { status: "not_found", ...answer };
     case "pending":
@@ -207,10 +221,10 @@ export const describeRefundCheck = (reply: MpesaReply, reference: string): Refun
       return {
         status: "refunded",
         transactionId:
-          present(reading.body?.output_ReversalTransactionID) ?? present(reading.body?.output_TransactionID),
+          present(checked.body?.output_ReversalTransactionID) ?? present(checked.body?.output_TransactionID),
         ...answer,
       };
     default:
-      return { status: "failed", reason: reading.verdict, ...answer };
+      return { status: "failed", reason: checked.verdict, ...answer };
   }
 };

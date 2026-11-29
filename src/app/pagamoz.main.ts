@@ -1,7 +1,6 @@
 import { Result } from "effect";
-import { FetchHttpClient } from "effect/http";
 
-import { makePagamoz, type PagamozClient, type PagamozConfig } from "@/app/pagamoz.layer";
+import { liveHttpClient, makePagamoz, type PagamozClient, type PagamozConfig } from "@/app/pagamoz.layer";
 import * as PhoneNumber from "@/shared/phone/core/phone.model";
 
 // The package entry. Pagamoz, Phone and PagamozUsageError are the only runtime
@@ -11,7 +10,7 @@ class PagamozInstance {
   readonly charges: PagamozClient["charges"];
 
   constructor(config: PagamozConfig) {
-    const client = makePagamoz(config, FetchHttpClient.layer);
+    const client = makePagamoz(config, liveHttpClient);
     this.charges = client.charges;
     if (client.refunds !== undefined) Object.defineProperty(this, "refunds", { value: client.refunds });
   }

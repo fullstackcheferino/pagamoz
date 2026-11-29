@@ -1,4 +1,4 @@
-import { createPublicKey } from "node:crypto";
+import { constants, createPublicKey, publicEncrypt } from "node:crypto";
 
 import { Result, Schema } from "effect";
 
@@ -7,12 +7,26 @@ import { PagamozUsageError } from "@/shared/usage/core/pagamoz-usage-error.model
 // How a project configures M-Pesa, checked once when pagamoz is created so a
 // missing or malformed credential fails at startup instead of at a checkout.
 
-const loadsAsPublicKey = Schema.makeFilter<string>((publicKey) => {
+const apiKeyLength = 32;
+
+// Its own message, so a malformed API key never appears in the error.
+const looksLikeApiKey = Schema.makeFilter<string>((apiKey) =>
+  /^[A-Za-z0-9]+$/.test(apiKey) && apiKey.length === apiKeyLength
+    ? true
+    : `apiKey must be the ${apiKeyLength}-character API key from the M-Pesa portal`,
+);
+
+// The bearer token is the API key RSA-encrypted with PKCS#1 v1.5, so the key must
+// be an RSA key that can encrypt one. Trying it here means a key of the wrong
+// type or size fails at startup instead of at the first checkout.
+const encryptsApiKey = Schema.makeFilter<string>((publicKey) => {
   try {
-    createPublicKey({ key: Buffer.from(publicKey, "base64"), format: "der", type: "spki" });
+    const key = createPublicKey({ key: Buffer.from(publicKey, "base64"), format: "der", type: "spki" });
+    if (key.asymmetricKeyType !== "rsa") return "publicKey must be an RSA key";
+    publicEncrypt({ key, padding: constants.RSA_PKCS1_PADDING }, Buffer.alloc(apiKeyLength));
     return true;
   } catch {
-    return "publicKey must be the Base64 public key from the M-Pesa portal";
+    return "publicKey must be the Base64 RSA public key from the M-Pesa portal";
   }
 });
 
@@ -52,8 +66,8 @@ const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0));
 
 const LiveConfig = Schema.Struct({
   environment: Schema.Literals(["sandbox", "production"]),
-  apiKey: Schema.NonEmptyString,
-  publicKey: Schema.NonEmptyString.check(loadsAsPublicKey),
+  apiKey: Schema.String.check(looksLikeApiKey),
+  publicKey: Schema.String.check(encryptsApiKey),
   serviceProviderCode: Schema.String.check(Schema.isPattern(/^\d{5,6}$/)),
   confirmationTimeoutMs: Schema.optionalKey(PositiveInt),
   refunds: Schema.optionalKey(
@@ -94,24 +108,26 @@ const defaultConfirmationTimeoutMs = 120_000;
 
 const decode = Schema.decodeUnknownResult(MpesaConfigSchema);
 
-/** Checks the configuration and fills in defaults. Throws a PagamozUsageError when it is invalid. */
-export const parse = (config: unknown): MpesaSettings => {
+/** Checks the configuration and fills in defaults. */
+export const parse = (config: unknown): Result.Result<MpesaSettings, PagamozUsageError> => {
   const decoded = decode(config, { errors: "all" });
   if (Result.isFailure(decoded)) {
-    throw new PagamozUsageError("invalid_config", `Invalid M-Pesa configuration: ${decoded.failure.message}`);
+    return Result.fail(
+      new PagamozUsageError("invalid_config", `Invalid M-Pesa configuration: ${decoded.failure.message}`),
+    );
   }
   const valid = decoded.success;
   const confirmationTimeoutMs = valid.confirmationTimeoutMs ?? defaultConfirmationTimeoutMs;
   const refunds = valid.refunds;
   if (valid.environment === "fake") {
-    return { environment: "fake", confirmationTimeoutMs, refunds };
+    return Result.succeed({ environment: "fake", confirmationTimeoutMs, refunds });
   }
-  return {
+  return Result.succeed({
     environment: valid.environment,
     apiKey: valid.apiKey,
     publicKey: valid.publicKey,
     serviceProviderCode: valid.serviceProviderCode,
     confirmationTimeoutMs,
     refunds,
-  };
+  });
 };

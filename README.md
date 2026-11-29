@@ -154,7 +154,7 @@ const charge = await pagamoz.charges.check({ provider: "mpesa", reference: order
 
 - **`not_found`**: the provider never received that reference, so it is safe to charge again with the same reference.
 
-A check retries briefly on network errors. If it still can't reach the provider, the result is `pending`, never `failed`.
+A check retries briefly on network errors. If it still can't reach the provider, or the provider refuses the check itself, the result is `pending`, never `failed` or `not_found`.
 
 Because pagamoz stores nothing, checking pending charges again is your app's job. A scheduled job that checks every order still marked pending works well.
 
@@ -290,7 +290,7 @@ The original code is always in `providerCode`, so you can match it against this 
 | M-Pesa answer | Result |
 | --- | --- |
 | `INS-0` | `paid` (or `refunded`) |
-| `INS-1` (internal error), `INS-9` (request timeout), `INS-23` (unknown status), any code not listed here, or no answer at all | `pending` |
+| `INS-1` (internal error), `INS-9` (request timeout), `INS-23` (unknown status), any code not listed here, a redirect, or no answer at all | `pending` |
 | `INS-5` | `failed` / `cancelled_by_payer` |
 | `INS-10` | `failed` / `duplicate_reference` |
 | `INS-16`, or a connection that never opened | `failed` / `provider_unavailable` |
@@ -302,11 +302,11 @@ When you check a charge or refund:
 
 | M-Pesa answer | Result |
 | --- | --- |
-| `INS-20` ("Missing Reference") | `not_found` |
+| `INS-20` with the message "Missing Reference" | `not_found` |
 | `INS-0` with status `Completed` | `paid` (or `refunded`) |
 | `INS-0` with status `Cancelled` or `Expired` | `failed` / `cancelled_by_payer` |
 | `INS-0` with status `Failed` | `failed` / `rejected` |
-| Anything else, or no answer | `pending` |
+| Anything else, including `INS-20` with any other message, or no answer | `pending` |
 
 M-Pesa's code list isn't authoritative, so pagamoz treats anything it can't be sure of as `pending`. `INS-1` in particular is known to hide real failures such as insufficient funds. M-Pesa has no known code for a wallet limit, so it never gives `limit_exceeded` yet.
 

@@ -27,6 +27,10 @@ const isCurrency = (currency: string): currency is Currency => Object.hasOwn(dec
 
 /** Reads the text form of an amount. Fails with a description of what is wrong. */
 export const parse = (amount: Amount): Result.Result<Money, string> => {
+  // Callers in plain JavaScript can leave the amount out entirely.
+  if (typeof amount !== "object" || amount === null) {
+    return Result.fail(`Missing amount. Write it like { value: "500.00", currency: "MZN" }.`);
+  }
   const { value, currency } = amount;
   if (typeof currency !== "string" || !isCurrency(currency)) {
     return Result.fail(`Unsupported currency ${JSON.stringify(currency)}.`);
