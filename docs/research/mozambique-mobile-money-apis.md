@@ -616,6 +616,26 @@ These are observations tied to sources, not a proposal.
 - Vodacom's merchant KYC is in the checklist above.
 - The Electronic Transactions Law and the registration regulation BR_206/2023 are mirrored in awesome-mpesa. They were not read.
 
+### 6.9 Sandbox experiment, 2026-11-29 [observed]
+
+Run with `scripts/mpesa-check-by-reference.mjs` against `api.sandbox.vm.co.mz`, using one 1 MT C2B charge confirmed by PIN. This is one run, so treat it as strong evidence rather than a guarantee.
+
+| Step | Request | HTTP | Code | What came back |
+| --- | --- | --- | --- | --- |
+| Charge | C2B, new `input_ThirdPartyReference` | 200 | INS-0 | `output_TransactionID` set. **`output_ConversationID` was empty.** The reference was echoed back. About 15 s including PIN entry. |
+| Check by our reference | `input_QueryReference` = the charge's ThirdPartyReference | 200 | INS-0 | `output_ResponseTransactionStatus: "Completed"` |
+| Check by transaction ID | `input_QueryReference` = `output_TransactionID` | 200 | INS-0 | `Completed` |
+| Check a reference never used | `input_QueryReference` = an unused reference | 400 | INS-20 | Description "Missing Reference", empty status |
+| Repeat charge, same reference | C2B, reused ThirdPartyReference | 409 | INS-10 | "Duplicate Transaction". Both IDs empty. |
+
+Findings:
+
+- **Checking by our own reference works.** This settles karson's [3P-single] claim in §2.5.
+- **A reference M-Pesa has never seen gives INS-20 "Missing Reference"** on a status query, even though §2.6 documents INS-20 as "Not All Parameters Provided". It can only be read as "not found" when the client has sent every parameter.
+- **Each status query gets its own `output_ConversationID`**, and the `output_ThirdPartyReference` echoed back is the query's own reference, not the charge's.
+- **A reused reference is rejected with 409 INS-10**, and no new charge is made. After an unclear outcome, INS-10 on a retry means "this reference already exists", not that the payment failed.
+- **The network can drop.** In the first run, all three lookups failed to connect after about 10 s, and a repeat charge failed in under 1 s, right after a successful charge. A second run minutes later worked. The cause is unknown; it may have been a network blip or the WAF.
+
 ---
 
 ## 7. Open questions and unknowns
