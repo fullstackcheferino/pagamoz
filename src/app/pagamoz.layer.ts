@@ -1,10 +1,11 @@
-import { Cause, Effect, Exit, type Layer, ManagedRuntime, Result } from "effect";
+import { Cause, Effect, Exit, Layer, ManagedRuntime, Result } from "effect";
 import type { HttpClient } from "effect/http";
 
 import type { ChargeCheckRequest, ChargeRequest } from "@/payments/charges/core/charge.model";
 import type { RefundCheckRequest, RefundRequest } from "@/payments/refunds/core/refund.model";
 import * as MpesaConfig from "@/providers/mpesa/core/mpesa-config.model";
-import { makeMpesa } from "@/providers/mpesa/core/mpesa.layer";
+import { fakeMpesa } from "@/providers/mpesa/core/mpesa.fake";
+import { liveMpesa } from "@/providers/mpesa/core/mpesa.live";
 import { Mpesa } from "@/providers/mpesa/core/mpesa.service";
 import type {
   ChargeChecked,
@@ -89,9 +90,11 @@ export const makePagamoz = (
   httpClient: Layer.Layer<HttpClient.HttpClient>,
 ): AnyPagamozClient => {
   const mpesa = parseConfig(config);
+  const mpesaLayer =
+    mpesa.environment === "fake" ? fakeMpesa(mpesa) : liveMpesa(mpesa).pipe(Layer.provide(httpClient));
   // One runtime per instance. Its layers are built once, so the fake's memory
   // lasts as long as the instance.
-  const runtime = ManagedRuntime.make(makeMpesa(mpesa, httpClient));
+  const runtime = ManagedRuntime.make(mpesaLayer);
 
   // Effects run only here, at the edge of each public method. Results never fail;
   // a programmer mistake rejects the promise with the PagamozUsageError itself.
