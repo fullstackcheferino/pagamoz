@@ -126,9 +126,10 @@ export const liveMpesa = (
 
       return {
         charge: Effect.fn("Mpesa.charge")(function* (request) {
-          const charge = yield* Usage.getOrDie(MpesaRules.parseCharge(request));
+          const parsed = yield* Usage.getOrDie(MpesaRules.parseCharge(request));
           // A phone number that isn't M-Pesa's: there is nothing to send.
-          if ("status" in charge) return charge;
+          if (parsed._tag === "InvalidPhone") return parsed.failed;
+          const { charge } = parsed;
           return yield* sendOnce(
             () =>
               HttpClientRequest.post(urlOf("charge")).pipe(

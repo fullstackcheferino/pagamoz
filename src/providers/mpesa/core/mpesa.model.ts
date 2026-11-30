@@ -37,14 +37,14 @@ export interface MpesaRefundRequest {
 }
 
 /** A Charge that M-Pesa will accept the shape of. */
-export interface MpesaCharge {
+interface MpesaCharge {
   readonly reference: string;
   readonly money: Money.Money;
   readonly description: string;
   readonly phone: Phone.Phone;
 }
 
-export interface MpesaRefund {
+interface MpesaRefund {
   readonly reference: string;
   readonly transactionId: string;
   /** Undefined for a full Refund. */
@@ -88,13 +88,20 @@ const parseMoney = (amount: Money.Amount): Result.Result<Money.Money, PagamozUsa
   );
 
 /**
- * Checks a Charge against M-Pesa's rules. A programmer mistake fails. A phone number
- * that isn't M-Pesa's is the Payer's input rather than a mistake, so it gives the
- * failed Charge to return instead, and nothing is sent to M-Pesa.
+ * A Charge that passed M-Pesa's rules: one to send, or, when the phone number isn't
+ * M-Pesa's, the failed Charge to return without sending anything. Tagged rather than
+ * told apart by its fields, since a caller's objects may inherit any field.
  */
-export const parseCharge = (
-  request: MpesaChargeRequest,
-): Result.Result<MpesaCharge | Failed, PagamozUsageError> =>
+type ParsedCharge =
+  | { readonly _tag: "Send"; readonly charge: MpesaCharge }
+  | { readonly _tag: "InvalidPhone"; readonly failed: Failed };
+
+/**
+ * Checks a Charge against M-Pesa's rules. A programmer mistake fails. A phone number
+ * that isn't M-Pesa's is the Payer's input rather than a mistake, so it is a failed
+ * Charge rather than a failure.
+ */
+export const parseCharge = (request: MpesaChargeRequest): Result.Result<ParsedCharge, PagamozUsageError> =>
   Result.gen(function* () {
     const reference = yield* parseReference(request.reference);
     const money = yield* parseMoney(request.amount);
@@ -108,9 +115,9 @@ export const parseCharge = (
         providerCode: undefined,
         providerMessage: undefined,
       };
-      return invalidPhone;
+      return { _tag: "InvalidPhone", failed: invalidPhone };
     }
-    return { reference, money, description, phone: phone.success };
+    return { _tag: "Send", charge: { reference, money, description, phone: phone.success } };
   });
 
 export const parseRefund = (request: MpesaRefundRequest): Result.Result<MpesaRefund, PagamozUsageError> =>
@@ -129,7 +136,7 @@ export const parseRefund = (request: MpesaRefundRequest): Result.Result<MpesaRef
   });
 
 /** M-Pesa takes only Vodacom numbers, which start 84 or 85. */
-export const parsePhone = (input: string): Result.Result<Phone.Phone, string> =>
+const parsePhone = (input: string): Result.Result<Phone.Phone, string> =>
   Result.flatMap(Phone.parse(input), (phone) =>
     /^8[45]/.test(phone) ? Result.succeed(phone) : Result.fail(`${phone} is not an M-Pesa number.`),
   );

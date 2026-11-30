@@ -88,6 +88,26 @@ export const describeMpesaContract = (backEnd: MpesaBackEnd): void => {
       expect(await check(reference)).toMatchObject({ status: "not_found", reference });
     });
 
+    it("a valid Charge is sent even when the host's objects inherit a status", async () => {
+      const reference = makeReference();
+      // Another library in the host process may have added it to Object.prototype.
+      Object.defineProperty(Object.prototype, "status", {
+        value: "failed",
+        writable: true,
+        configurable: true,
+      });
+      try {
+        expect(await charge(backEnd.paidPhone, reference, "1")).toMatchObject({
+          status: "paid",
+          reference,
+          providerCode: "INS-0",
+        });
+      } finally {
+        Reflect.deleteProperty(Object.prototype, "status");
+      }
+      expect(await check(reference)).toMatchObject({ status: "paid", reference });
+    });
+
     describe("a Charge to a number that can't be paid by M-Pesa", () => {
       it.each([
         ["too short", "84 123"],
