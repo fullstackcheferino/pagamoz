@@ -1,23 +1,21 @@
-import { Cause, type Effect, Exit, Layer, ManagedRuntime, Result } from "effect";
+import { Cause, Effect, Exit, Layer, ManagedRuntime, Result } from "effect";
 import type { HttpClient } from "effect/http";
 
 import type { ChargeCheckRequest, ChargeRequest } from "@/payments/charges/core/charge.model";
-import { liveCharges } from "@/payments/charges/core/charges.live";
-import { Charges } from "@/payments/charges/core/charges.service";
 import type { RefundCheckRequest, RefundRequest } from "@/payments/refunds/core/refund.model";
-import { liveRefunds } from "@/payments/refunds/core/refunds.live";
-import { Refunds } from "@/payments/refunds/core/refunds.service";
 import * as MpesaConfig from "@/providers/mpesa/core/mpesa-config.model";
 import { fakeMpesa } from "@/providers/mpesa/core/mpesa.fake";
 import { liveMpesa } from "@/providers/mpesa/core/mpesa.live";
+import { Mpesa } from "@/providers/mpesa/core/mpesa.service";
 import type {
   ChargeChecked,
   ChargeCreated,
   RefundChecked,
   RefundCreated,
 } from "@/shared/outcomes/core/outcome.model";
-import type { ProviderName } from "@/shared/providers/core/provider.model";
+import * as Provider from "@/shared/providers/core/provider.model";
 import { PagamozUsageError } from "@/shared/usage/core/pagamoz-usage-error.model";
+import * as Usage from "@/shared/usage/core/usage.model";
 
 // The composition root: the one place that chooses and wires implementations.
 // The public Pagamoz class passes the real HTTP client; tests pass a scripted one.
@@ -28,21 +26,24 @@ export interface PagamozConfig {
 }
 
 /** The Providers a configuration sets up. */
-type ConfiguredProvider<C extends PagamozConfig> = Extract<keyof C, ProviderName>;
+type ConfiguredProvider<C extends PagamozConfig> = Extract<keyof C, Provider.ProviderName>;
 
-/** The Providers a configuration sets up with refund credentials. */
+/**
+ * The Providers a configuration sets up with refund credentials. A `refunds` key
+ * is the rule for every Provider; see ADR-0004 for when to change that.
+ */
 type RefundableProvider<C extends PagamozConfig> = {
   [P in ConfiguredProvider<C>]: C[P] extends { readonly refunds: object } ? P : never;
 }[ConfiguredProvider<C>];
 
-export interface ChargesClient<P extends ProviderName = ProviderName> {
+export interface ChargesClient<P extends Provider.ProviderName = Provider.ProviderName> {
   /** Takes money from a Payer. Save the Reference before calling this. */
   readonly create: (request: ChargeRequest<P>) => Promise<ChargeCreated>;
   /** Finds out what happened to a Charge, by its Reference. */
   readonly check: (request: ChargeCheckRequest<P>) => Promise<ChargeChecked>;
 }
 
-export interface RefundsClient<P extends ProviderName = ProviderName> {
+export interface RefundsClient<P extends Provider.ProviderName = Provider.ProviderName> {
   /** Returns all or part of a paid Charge. Save the Refund's Reference before calling this. */
   readonly create: (request: RefundRequest<P>) => Promise<RefundCreated>;
   /** Finds out what happened to a Refund, by its Reference. */
@@ -73,6 +74,10 @@ const parseConfig = (config: unknown): MpesaConfig.MpesaSettings => {
   return mpesa.success;
 };
 
+// One entry per Provider name, so adding a name to ProviderName doesn't compile
+// until that Provider has an entry here.
+const providers = { mpesa: Mpesa } satisfies Record<Provider.ProviderName, unknown>;
+
 /** Builds pagamoz from its configuration. Throws a PagamozUsageError when the configuration is invalid. */
 export const makePagamoz = (
   config: PagamozConfig,
@@ -83,25 +88,33 @@ export const makePagamoz = (
     mpesa.environment === "fake" ? fakeMpesa(mpesa) : liveMpesa(mpesa).pipe(Layer.provide(httpClient));
   // One runtime per instance. Its layers are built once, so the fake's memory
   // lasts as long as the instance.
-  const runtime = ManagedRuntime.make(
-    Layer.mergeAll(liveCharges, liveRefunds).pipe(Layer.provide(mpesaLayer)),
-  );
+  const runtime = ManagedRuntime.make(mpesaLayer);
 
-  // Effects run only here, at the edge of each public method. Results never fail;
-  // a programmer mistake rejects the promise with the PagamozUsageError itself.
-  const run = async <A>(effect: Effect.Effect<A, never, Charges | Refunds>): Promise<A> => {
-    const exit = await runtime.runPromiseExit(effect);
+  // Hands a request to the Provider it names. Effects run only here, at the edge of
+  // each public method. The request is read inside the Effect, since a JavaScript
+  // caller's request can throw when read, and that must reject the promise rather
+  // than throw. Results never fail; a programmer mistake rejects the promise with
+  // the PagamozUsageError itself.
+  const dispatch = async <A>(
+    request: unknown,
+    use: (provider: Mpesa["Service"]) => Effect.Effect<A>,
+  ): Promise<A> => {
+    const exit = await runtime.runPromiseExit(
+      Effect.suspend(() => Usage.getOrDie(Provider.parse(request))).pipe(
+        Effect.flatMap((name) => providers[name].use(use)),
+      ),
+    );
     if (Exit.isSuccess(exit)) return exit.value;
     throw Cause.squash(exit.cause);
   };
 
   const charges: ChargesClient = {
-    create: (request) => run(Charges.use((service) => service.create(request))),
-    check: (request) => run(Charges.use((service) => service.check(request))),
+    create: (request) => dispatch(request, (provider) => provider.charge(request)),
+    check: (request) => dispatch(request, (provider) => provider.checkCharge(request.reference)),
   };
   const refunds: RefundsClient = {
-    create: (request) => run(Refunds.use((service) => service.create(request))),
-    check: (request) => run(Refunds.use((service) => service.check(request))),
+    create: (request) => dispatch(request, (provider) => provider.refund(request)),
+    check: (request) => dispatch(request, (provider) => provider.checkRefund(request.reference)),
   };
   return mpesa.refunds === undefined ? { charges } : { charges, refunds };
 };

@@ -8,6 +8,7 @@ import * as MpesaConfig from "@/providers/mpesa/core/mpesa-config.model";
 import * as MpesaRules from "@/providers/mpesa/core/mpesa.model";
 import { Mpesa } from "@/providers/mpesa/core/mpesa.service";
 import { PagamozUsageError } from "@/shared/usage/core/pagamoz-usage-error.model";
+import * as Usage from "@/shared/usage/core/usage.model";
 
 const hosts = {
   sandbox: "https://api.sandbox.vm.co.mz",
@@ -124,8 +125,12 @@ export const liveMpesa = (
         );
 
       return {
-        charge: (charge) =>
-          sendOnce(
+        charge: Effect.fn("Mpesa.charge")(function* (request) {
+          const parsed = yield* Usage.getOrDie(MpesaRules.parseCharge(request));
+          // A phone number that isn't M-Pesa's: there is nothing to send.
+          if (parsed._tag === "InvalidPhone") return parsed.failed;
+          const { charge } = parsed;
+          return yield* sendOnce(
             () =>
               HttpClientRequest.post(urlOf("charge")).pipe(
                 HttpClientRequest.setHeaders(makeHeaders()),
@@ -138,22 +143,28 @@ export const liveMpesa = (
                 }),
               ),
             Duration.millis(settings.confirmationTimeoutMs),
-          ).pipe(Effect.map((reply) => MpesaAnswer.describeCharge(reply, charge.reference))),
+          ).pipe(Effect.map((reply) => MpesaAnswer.describeCharge(reply, charge.reference)));
+        }),
 
-        checkCharge: (reference) =>
-          query(reference).pipe(Effect.map((reply) => MpesaAnswer.describeChargeCheck(reply, reference))),
+        checkCharge: Effect.fn("Mpesa.checkCharge")(function* (input) {
+          const reference = yield* Usage.getOrDie(MpesaRules.parseReference(input));
+          return yield* query(reference).pipe(
+            Effect.map((reply) => MpesaAnswer.describeChargeCheck(reply, reference)),
+          );
+        }),
 
-        refund: (refund) => {
+        refund: Effect.fn("Mpesa.refund")(function* (request) {
+          const refund = yield* Usage.getOrDie(MpesaRules.parseRefund(request));
           const credentials = settings.refunds;
           if (credentials === undefined) {
-            return Effect.die(
+            return yield* Effect.die(
               new PagamozUsageError(
                 "refunds_not_configured",
                 "Refunds need mpesa.refunds credentials in the configuration.",
               ),
             );
           }
-          return sendOnce(
+          return yield* sendOnce(
             () =>
               HttpClientRequest.put(urlOf("reversal")).pipe(
                 HttpClientRequest.setHeaders(makeHeaders()),
@@ -170,10 +181,14 @@ export const liveMpesa = (
               ),
             Duration.millis(settings.confirmationTimeoutMs),
           ).pipe(Effect.map((reply) => MpesaAnswer.describeRefund(reply, refund.reference)));
-        },
+        }),
 
-        checkRefund: (reference) =>
-          query(reference).pipe(Effect.map((reply) => MpesaAnswer.describeRefundCheck(reply, reference))),
+        checkRefund: Effect.fn("Mpesa.checkRefund")(function* (input) {
+          const reference = yield* Usage.getOrDie(MpesaRules.parseReference(input));
+          return yield* query(reference).pipe(
+            Effect.map((reply) => MpesaAnswer.describeRefundCheck(reply, reference)),
+          );
+        }),
       };
     }),
   );

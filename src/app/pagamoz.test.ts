@@ -341,6 +341,28 @@ describe("mistakes in a request", () => {
     await expect(charge).rejects.toMatchObject({ name: "PagamozUsageError", code: "unknown_provider" });
     await expect(refund).rejects.toMatchObject({ name: "PagamozUsageError", code: "unknown_provider" });
   });
+
+  describe("with a revoked Proxy as the whole request, which throws when read", () => {
+    const pagamoz = new Pagamoz({ mpesa: { environment: "fake", refunds } });
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    revoke();
+
+    // Each @ts-expect-error: a request must name its provider.
+    it.each([
+      // @ts-expect-error
+      ["charges.create", () => pagamoz.charges.create(proxy)],
+      // @ts-expect-error
+      ["charges.check", () => pagamoz.charges.check(proxy)],
+      // @ts-expect-error
+      ["refunds.create", () => pagamoz.refunds.create(proxy)],
+      // @ts-expect-error
+      ["refunds.check", () => pagamoz.refunds.check(proxy)],
+    ])("%s rejects the promise instead of throwing", async (_, call) => {
+      // Calling outside the promise chain, so a synchronous throw fails the test.
+      const attempt = call();
+      await expect(attempt).rejects.toBeInstanceOf(TypeError);
+    });
+  });
 });
 
 describe("refunds", () => {

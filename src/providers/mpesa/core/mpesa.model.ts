@@ -1,12 +1,14 @@
 import { Result } from "effect";
 
 import * as Money from "@/shared/money/core/money.model";
+import type { Failed } from "@/shared/outcomes/core/outcome.model";
 import * as Phone from "@/shared/phone/core/phone.model";
 import { PagamozUsageError } from "@/shared/usage/core/pagamoz-usage-error.model";
 import * as Usage from "@/shared/usage/core/usage.model";
 
-// M-Pesa's own rules for what a Charge or Refund may contain. Both the live
-// provider and the fake go through these, so they reject the same mistakes.
+// M-Pesa's own rules for what a Charge or Refund may contain. The live provider
+// and the fake both check every request with them first, and the contract suite
+// holds them to rejecting the same mistakes.
 
 /** The currencies M-Pesa accepts. */
 type MpesaCurrency = "MZN";
@@ -35,14 +37,14 @@ export interface MpesaRefundRequest {
 }
 
 /** A Charge that M-Pesa will accept the shape of. */
-export interface MpesaCharge {
+interface MpesaCharge {
   readonly reference: string;
   readonly money: Money.Money;
   readonly description: string;
   readonly phone: Phone.Phone;
 }
 
-export interface MpesaRefund {
+interface MpesaRefund {
   readonly reference: string;
   readonly transactionId: string;
   /** Undefined for a full Refund. */
@@ -86,17 +88,36 @@ const parseMoney = (amount: Money.Amount): Result.Result<Money.Money, PagamozUsa
   );
 
 /**
- * Checks everything about a Charge except the phone number. A phone number is the
- * Payer's input rather than a programmer mistake, so it is checked separately.
+ * A Charge that passed M-Pesa's rules: one to send, or, when the phone number isn't
+ * M-Pesa's, the failed Charge to return without sending anything. Tagged rather than
+ * told apart by its fields, since a caller's objects may inherit any field.
  */
-export const parseCharge = (
-  request: MpesaChargeRequest,
-): Result.Result<Omit<MpesaCharge, "phone">, PagamozUsageError> =>
+type ParsedCharge =
+  | { readonly _tag: "Send"; readonly charge: MpesaCharge }
+  | { readonly _tag: "InvalidPhone"; readonly failed: Failed };
+
+/**
+ * Checks a Charge against M-Pesa's rules. A programmer mistake fails. A phone number
+ * that isn't M-Pesa's is the Payer's input rather than a mistake, so it is a failed
+ * Charge rather than a failure.
+ */
+export const parseCharge = (request: MpesaChargeRequest): Result.Result<ParsedCharge, PagamozUsageError> =>
   Result.gen(function* () {
     const reference = yield* parseReference(request.reference);
     const money = yield* parseMoney(request.amount);
     const description = yield* parseDescription(request.description ?? reference);
-    return { reference, money, description };
+    const phone = parsePhone(request.phone);
+    if (Result.isFailure(phone)) {
+      const invalidPhone: Failed = {
+        status: "failed",
+        reason: "invalid_phone",
+        reference,
+        providerCode: undefined,
+        providerMessage: undefined,
+      };
+      return { _tag: "InvalidPhone", failed: invalidPhone };
+    }
+    return { _tag: "Send", charge: { reference, money, description, phone: phone.success } };
   });
 
 export const parseRefund = (request: MpesaRefundRequest): Result.Result<MpesaRefund, PagamozUsageError> =>
@@ -115,7 +136,7 @@ export const parseRefund = (request: MpesaRefundRequest): Result.Result<MpesaRef
   });
 
 /** M-Pesa takes only Vodacom numbers, which start 84 or 85. */
-export const parsePhone = (input: string): Result.Result<Phone.Phone, string> =>
+const parsePhone = (input: string): Result.Result<Phone.Phone, string> =>
   Result.flatMap(Phone.parse(input), (phone) =>
     /^8[45]/.test(phone) ? Result.succeed(phone) : Result.fail(`${phone} is not an M-Pesa number.`),
   );
