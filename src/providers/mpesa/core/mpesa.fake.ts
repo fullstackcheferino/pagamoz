@@ -14,6 +14,7 @@ import type {
   RefundCreated,
 } from "@/shared/outcomes/core/outcome.model";
 import { PagamozUsageError } from "@/shared/usage/core/pagamoz-usage-error.model";
+import * as Usage from "@/shared/usage/core/usage.model";
 
 // An in-memory M-Pesa for the "fake" environment: no network, no credentials.
 // The Payer's phone number chooses the outcome (see mpesa-scenario.model.ts), and
@@ -98,9 +99,12 @@ export const fakeMpesa = (settings: MpesaFakeSettings): Layer.Layer<Mpesa> =>
       return transactionId;
     };
 
-    return MpesaRules.fromSender({
-      charge: (charge) =>
-        Effect.sync((): ChargeCreated => {
+    return {
+      charge: Effect.fn("Mpesa.charge")(function* (request) {
+        const charge = yield* Usage.getOrDie(MpesaRules.parseCharge(request));
+        // A phone number that isn't M-Pesa's: there is nothing to send.
+        if ("status" in charge) return charge;
+        return yield* Effect.sync((): ChargeCreated => {
           const { reference } = charge;
           if (held.has(reference))
             return { status: "failed", reason: "duplicate_reference", reference, ...duplicate };
@@ -126,10 +130,12 @@ export const fakeMpesa = (settings: MpesaFakeSettings): Layer.Layer<Mpesa> =>
           const transactionId =
             holdCharge(reference, scenario, "paid", charge.money.minor) ?? makeTransactionId();
           return { status: "paid", transactionId, reference, ...processed };
-        }),
+        });
+      }),
 
-      checkCharge: (reference) =>
-        Effect.sync((): ChargeChecked => {
+      checkCharge: Effect.fn("Mpesa.checkCharge")(function* (input) {
+        const reference = yield* Usage.getOrDie(MpesaRules.parseReference(input));
+        return yield* Effect.sync((): ChargeChecked => {
           const record = held.get(reference);
           if (record?.kind !== "charge") return { status: "not_found", reference, ...missingReference };
           if (record.scenario === "check_drops_always") return { status: "pending", reference, ...noAnswer };
@@ -138,18 +144,20 @@ export const fakeMpesa = (settings: MpesaFakeSettings): Layer.Layer<Mpesa> =>
             return { status: "paid", transactionId: undefined, reference, ...processed };
           if (record.settled === "pending") return { status: "pending", reference, ...processed };
           return { status: "failed", reason: record.settled, reference, ...processed };
-        }),
+        });
+      }),
 
-      refund: (refund) => {
+      refund: Effect.fn("Mpesa.refund")(function* (request) {
+        const refund = yield* Usage.getOrDie(MpesaRules.parseRefund(request));
         if (settings.refunds === undefined) {
-          return Effect.die(
+          return yield* Effect.die(
             new PagamozUsageError(
               "refunds_not_configured",
               "Refunds need mpesa.refunds credentials in the configuration.",
             ),
           );
         }
-        return Effect.sync((): RefundCreated => {
+        return yield* Effect.sync((): RefundCreated => {
           const { reference } = refund;
           if (held.has(reference)) {
             return { status: "failed", reason: "duplicate_reference", reference, ...duplicate };
@@ -179,14 +187,16 @@ export const fakeMpesa = (settings: MpesaFakeSettings): Layer.Layer<Mpesa> =>
           if (charge.scenario === "refund_drops") return { status: "pending", reference, ...noAnswer };
           return { status: "refunded", transactionId: makeTransactionId(), reference, ...processed };
         });
-      },
+      }),
 
-      checkRefund: (reference) =>
-        Effect.sync(
+      checkRefund: Effect.fn("Mpesa.checkRefund")(function* (input) {
+        const reference = yield* Usage.getOrDie(MpesaRules.parseReference(input));
+        return yield* Effect.sync(
           (): RefundChecked =>
             held.get(reference)?.kind === "refund"
               ? { status: "refunded", transactionId: undefined, reference, ...processed }
               : { status: "not_found", reference, ...missingReference },
-        ),
-    });
+        );
+      }),
+    };
   });
