@@ -28,7 +28,10 @@ export interface PagamozConfig {
 /** The Providers a configuration sets up. */
 type ConfiguredProvider<C extends PagamozConfig> = Extract<keyof C, ProviderName>;
 
-/** The Providers a configuration sets up with refund credentials. */
+/**
+ * The Providers a configuration sets up with refund credentials. A `refunds` key
+ * is the rule for every Provider; see ADR-0004 for when to change that.
+ */
 type RefundableProvider<C extends PagamozConfig> = {
   [P in ConfiguredProvider<C>]: C[P] extends { readonly refunds: object } ? P : never;
 }[ConfiguredProvider<C>];
