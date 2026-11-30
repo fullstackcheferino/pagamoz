@@ -14,7 +14,6 @@ import type {
   RefundCreated,
 } from "@/shared/outcomes/core/outcome.model";
 import * as Provider from "@/shared/providers/core/provider.model";
-import type { ProviderName } from "@/shared/providers/core/provider.model";
 import { PagamozUsageError } from "@/shared/usage/core/pagamoz-usage-error.model";
 import * as Usage from "@/shared/usage/core/usage.model";
 
@@ -27,7 +26,7 @@ export interface PagamozConfig {
 }
 
 /** The Providers a configuration sets up. */
-type ConfiguredProvider<C extends PagamozConfig> = Extract<keyof C, ProviderName>;
+type ConfiguredProvider<C extends PagamozConfig> = Extract<keyof C, Provider.ProviderName>;
 
 /**
  * The Providers a configuration sets up with refund credentials. A `refunds` key
@@ -37,14 +36,14 @@ type RefundableProvider<C extends PagamozConfig> = {
   [P in ConfiguredProvider<C>]: C[P] extends { readonly refunds: object } ? P : never;
 }[ConfiguredProvider<C>];
 
-export interface ChargesClient<P extends ProviderName = ProviderName> {
+export interface ChargesClient<P extends Provider.ProviderName = Provider.ProviderName> {
   /** Takes money from a Payer. Save the Reference before calling this. */
   readonly create: (request: ChargeRequest<P>) => Promise<ChargeCreated>;
   /** Finds out what happened to a Charge, by its Reference. */
   readonly check: (request: ChargeCheckRequest<P>) => Promise<ChargeChecked>;
 }
 
-export interface RefundsClient<P extends ProviderName = ProviderName> {
+export interface RefundsClient<P extends Provider.ProviderName = Provider.ProviderName> {
   /** Returns all or part of a paid Charge. Save the Refund's Reference before calling this. */
   readonly create: (request: RefundRequest<P>) => Promise<RefundCreated>;
   /** Finds out what happened to a Refund, by its Reference. */
@@ -77,12 +76,7 @@ const parseConfig = (config: unknown): MpesaConfig.MpesaSettings => {
 
 // One entry per Provider name, so adding a name to ProviderName doesn't compile
 // until that Provider has an entry here.
-const providers = { mpesa: Mpesa } satisfies Record<ProviderName, unknown>;
-
-// Reads which Provider a request is for, once, before anything else looks at it.
-// Requests come from JavaScript callers too, so the request itself is unchecked.
-const findProvider = (request: unknown) =>
-  Effect.map(Usage.getOrDie(Provider.parse(request)), (name) => providers[name]);
+const providers = { mpesa: Mpesa } satisfies Record<Provider.ProviderName, unknown>;
 
 /** Builds pagamoz from its configuration. Throws a PagamozUsageError when the configuration is invalid. */
 export const makePagamoz = (
@@ -96,41 +90,31 @@ export const makePagamoz = (
   // lasts as long as the instance.
   const runtime = ManagedRuntime.make(mpesaLayer);
 
-  // Effects run only here, at the edge of each public method. Results never fail;
-  // a programmer mistake rejects the promise with the PagamozUsageError itself.
-  const run = async <A>(effect: Effect.Effect<A, never, Mpesa>): Promise<A> => {
-    const exit = await runtime.runPromiseExit(effect);
+  // Hands a request to the Provider it names. Effects run only here, at the edge of
+  // each public method. The request is read inside the Effect, since a JavaScript
+  // caller's request can throw when read, and that must reject the promise rather
+  // than throw. Results never fail; a programmer mistake rejects the promise with
+  // the PagamozUsageError itself.
+  const dispatch = async <A>(
+    request: unknown,
+    use: (provider: Mpesa["Service"]) => Effect.Effect<A>,
+  ): Promise<A> => {
+    const exit = await runtime.runPromiseExit(
+      Effect.suspend(() => Usage.getOrDie(Provider.parse(request))).pipe(
+        Effect.flatMap((name) => providers[name].use(use)),
+      ),
+    );
     if (Exit.isSuccess(exit)) return exit.value;
     throw Cause.squash(exit.cause);
   };
 
   const charges: ChargesClient = {
-    create: (request) =>
-      run(
-        Effect.flatMap(findProvider(request), (provider) =>
-          provider.use((service) => service.charge(request)),
-        ),
-      ),
-    check: (request) =>
-      run(
-        Effect.flatMap(findProvider(request), (provider) =>
-          provider.use((service) => service.checkCharge(request.reference)),
-        ),
-      ),
+    create: (request) => dispatch(request, (provider) => provider.charge(request)),
+    check: (request) => dispatch(request, (provider) => provider.checkCharge(request.reference)),
   };
   const refunds: RefundsClient = {
-    create: (request) =>
-      run(
-        Effect.flatMap(findProvider(request), (provider) =>
-          provider.use((service) => service.refund(request)),
-        ),
-      ),
-    check: (request) =>
-      run(
-        Effect.flatMap(findProvider(request), (provider) =>
-          provider.use((service) => service.checkRefund(request.reference)),
-        ),
-      ),
+    create: (request) => dispatch(request, (provider) => provider.refund(request)),
+    check: (request) => dispatch(request, (provider) => provider.checkRefund(request.reference)),
   };
   return mpesa.refunds === undefined ? { charges } : { charges, refunds };
 };
