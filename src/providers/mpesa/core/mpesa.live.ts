@@ -123,7 +123,7 @@ export const liveMpesa = (
           Effect.catch(() => Effect.succeed(lost)),
         );
 
-      return {
+      return MpesaRules.fromSender({
         charge: (charge) =>
           sendOnce(
             () =>
@@ -174,6 +174,6 @@ export const liveMpesa = (
 
         checkRefund: (reference) =>
           query(reference).pipe(Effect.map((reply) => MpesaAnswer.describeRefundCheck(reply, reference))),
-      };
+      });
     }),
   );

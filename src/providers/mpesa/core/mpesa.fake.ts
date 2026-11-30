@@ -4,6 +4,7 @@ import { Effect, Layer } from "effect";
 
 import { findScenario, type MpesaScenario } from "@/providers/mpesa/core/mpesa-scenario.model";
 import type { MpesaFakeSettings } from "@/providers/mpesa/core/mpesa-config.model";
+import * as MpesaRules from "@/providers/mpesa/core/mpesa.model";
 import { Mpesa } from "@/providers/mpesa/core/mpesa.service";
 import type {
   ChargeChecked,
@@ -97,7 +98,7 @@ export const fakeMpesa = (settings: MpesaFakeSettings): Layer.Layer<Mpesa> =>
       return transactionId;
     };
 
-    return {
+    return MpesaRules.fromSender({
       charge: (charge) =>
         Effect.sync((): ChargeCreated => {
           const { reference } = charge;
@@ -187,5 +188,5 @@ export const fakeMpesa = (settings: MpesaFakeSettings): Layer.Layer<Mpesa> =>
               ? { status: "refunded", transactionId: undefined, reference, ...processed }
               : { status: "not_found", reference, ...missingReference },
         ),
-    };
+    });
   });

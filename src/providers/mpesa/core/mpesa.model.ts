@@ -1,12 +1,19 @@
-import { Result } from "effect";
+import { Effect, Result } from "effect";
 
 import * as Money from "@/shared/money/core/money.model";
+import type {
+  ChargeChecked,
+  ChargeCreated,
+  Failed,
+  RefundChecked,
+  RefundCreated,
+} from "@/shared/outcomes/core/outcome.model";
 import * as Phone from "@/shared/phone/core/phone.model";
 import { PagamozUsageError } from "@/shared/usage/core/pagamoz-usage-error.model";
 import * as Usage from "@/shared/usage/core/usage.model";
 
 // M-Pesa's own rules for what a Charge or Refund may contain. Both the live
-// provider and the fake go through these, so they reject the same mistakes.
+// provider and the fake go through fromSender, so they reject the same mistakes.
 
 /** The currencies M-Pesa accepts. */
 type MpesaCurrency = "MZN";
@@ -131,3 +138,43 @@ export const formatAmount = (money: Money.Money): string => {
   const { value } = Money.format(money);
   return Money.isWhole(money) ? (value.split(".")[0] ?? value) : value;
 };
+
+/** What a version of M-Pesa does with a Charge or Refund that has passed M-Pesa's rules. */
+export interface MpesaSender {
+  readonly charge: (charge: MpesaCharge) => Effect.Effect<ChargeCreated>;
+  readonly checkCharge: (reference: string) => Effect.Effect<ChargeChecked>;
+  readonly refund: (refund: MpesaRefund) => Effect.Effect<RefundCreated>;
+  readonly checkRefund: (reference: string) => Effect.Effect<RefundChecked>;
+}
+
+/**
+ * Puts M-Pesa's rules in front of a sender. A programmer mistake is a defect; a
+ * phone number that isn't M-Pesa's is the Payer's input, so it comes back as a
+ * failed Charge without reaching the sender.
+ */
+export const fromSender = (sender: MpesaSender) => ({
+  charge: Effect.fn("Mpesa.charge")(function* (request: MpesaChargeRequest) {
+    const charge = yield* Usage.getOrDie(parseCharge(request));
+    const phone = parsePhone(request.phone);
+    if (Result.isFailure(phone)) {
+      const invalidPhone: Failed = {
+        status: "failed",
+        reason: "invalid_phone",
+        reference: charge.reference,
+        providerCode: undefined,
+        providerMessage: undefined,
+      };
+      return invalidPhone;
+    }
+    return yield* sender.charge({ ...charge, phone: phone.success });
+  }),
+  checkCharge: Effect.fn("Mpesa.checkCharge")(function* (reference: string) {
+    return yield* sender.checkCharge(yield* Usage.getOrDie(parseReference(reference)));
+  }),
+  refund: Effect.fn("Mpesa.refund")(function* (request: MpesaRefundRequest) {
+    return yield* sender.refund(yield* Usage.getOrDie(parseRefund(request)));
+  }),
+  checkRefund: Effect.fn("Mpesa.checkRefund")(function* (reference: string) {
+    return yield* sender.checkRefund(yield* Usage.getOrDie(parseReference(reference)));
+  }),
+});
