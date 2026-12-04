@@ -1,8 +1,16 @@
 {
   "name": "pagamoz",
   "version": "0.1.0",
-  "private": true,
   "description": "Accept and refund payments in Mozambique with one simple API. M-Pesa is supported today, with more providers on the way.",
+  "license": "MIT",
+  "keywords": [
+    "mozambique",
+    "mpesa",
+    "m-pesa",
+    "payments",
+    "mobile-money",
+    "vodacom"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/fullstackcheferino/pagamoz.git"
@@ -28,7 +36,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "biome check",
     "format": "biome format --write",
-    "build": "tsdown"
+    "build": "tsdown",
+    "prepublishOnly": "pnpm typecheck && pnpm lint && pnpm test && pnpm build"
   },
   "dependencies": {
     "effect": "^4.1.7"

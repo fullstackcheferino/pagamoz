@@ -1,0 +1,3 @@
+# Keep LF everywhere, even on Windows checkouts with core.autocrlf: Biome expects LF
+# and bash scripts break on CRLF.
+* text=auto eol=lf
