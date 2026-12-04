@@ -330,6 +330,8 @@ pnpm build
 
 `pnpm test:sandbox` runs the same contract against the real M-Pesa sandbox. It needs a `.env.sandbox`, which `scripts/setup-mpesa-sandbox.sh` creates, and a human to confirm the PIN prompt on `MPESA_TEST_PHONE`. It covers what the sandbox can do: paid, check by reference, `not_found` and `duplicate_reference`.
 
+To release, bump `version` in `package.json` on a branch and merge it. Then, on an up-to-date `main`, run `bash scripts/publish.sh`. It walks you through npm login and two-factor authentication, runs the checks, shows what will ship, publishes, tags the release, and installs the published package to confirm it works.
+
 Background reading:
 
 - [Glossary](https://github.com/fullstackcheferino/pagamoz/blob/main/GLOSSARY.md): the words pagamoz uses for charges, refunds, references and their results.
